@@ -361,12 +361,12 @@ function moveArrow(path, [tx, ty], side, ink) {
 // Draw a 460 × 460 SVG. Define the top side once and rotate its coordinates
 // for the other sides. Track indices match the positions in game.js.
 function board(p, step) {
-  const rotate = ([x, y], s) =>
+  const rotate = ([x, y], s, span = 460) =>
     [
       [x, y],
-      [460 - y, x],
-      [460 - x, 460 - y],
-      [y, 460 - x],
+      [span - y, x],
+      [span - x, span - y],
+      [y, span - x],
     ][s]
   const track = []
   for (let i = 0; i < 4; i++) {
@@ -396,7 +396,13 @@ function board(p, step) {
   let numbers = ''
   const label = ([x, y], txt, c, size = 11) =>
     `<text x="${x}" y="${y + size * 0.33}" text-anchor="middle" fill="${c}" font-size="${size}" font-weight="bold">${esc(txt)}</text>`
-  for (const xy of track) svg += dot(xy)
+  // Rotate the offsets with each side while keeping the numbers upright.
+  track.forEach(([x, y], index) => {
+    const hole = (index % 17) + 1
+    const offset = hole <= 7 ? [-18, 0] : hole <= 13 ? [0, 18] : [18, 0]
+    const [dx, dy] = rotate(offset, Math.floor(index / 17), 0)
+    svg += dot([x, y]) + label([x + dx, y + dy], hole, '#735b3d', 8)
+  })
 
   // The center shows the most recent card played or discarded.
   const last = room.game.history[0]
