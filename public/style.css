@@ -446,6 +446,12 @@ h3 {
   overflow-wrap: anywhere;
 }
 
+.board .move-arrow {
+  fill: none;
+  stroke-width: 2.5;
+  filter: drop-shadow(0 0 1px white);
+}
+
 .controls h2 {
   font-size: 27px;
 }

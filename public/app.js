@@ -328,9 +328,39 @@ const cardName = (c) =>
     : 'A 2 3 4 5 6 7 8 9 10 J Q K'.split(' ')[c % 13] + '♠♥♣♦'[Math.floor(c / 13)]
 const suitClass = (c) => ([1, 3].includes(Math.floor(c / 13)) ? 'red' : '')
 
+// Draw in local coordinates. Reversing direction puts the two swap arrows
+// on opposite sides. Adjacent holes need a higher arc to fit the arrowhead.
+function curvedArrow([x, y], [tx, ty]) {
+  const distance = Math.hypot(tx - x, ty - y)
+  const angle = Math.atan2(ty - y, tx - x) * 180 / Math.PI
+  const path = distance < 42
+    ? `M4 -10 C4 -28 ${distance - 4} -28 ${distance - 4} -12`
+    : `M9 -7 C${distance / 3} -23 ${distance * 2 / 3} -23 ${distance - 10} -8`
+  return `transform="translate(${x} ${y}) rotate(${angle})" d="${path}"`
+}
+
+// Leave room for the pawn and arrowhead, even for a single 20-unit step.
+function trackArrow(points) {
+  const inset = ([x, y], [tx, ty], amount) => [
+    x + Math.sign(tx - x) * amount,
+    y + Math.sign(ty - y) * amount,
+  ]
+  const start = inset(points[0], points[1], 10)
+  const end = inset(points.at(-1), points.at(-2), points.length === 2 ? 1 : 9)
+  return `d="M${[start, ...points.slice(1, -1), end].join(' L')}"`
+}
+
+function moveArrow(path, [tx, ty], side, ink) {
+  return `
+    <g class="move-arrow" stroke="${ink}">
+      <circle class="destination" cx="${tx}" cy="${ty}" r="12" stroke-dasharray="4 3"/>
+      <path ${path} marker-end="url(#arrow-${side})"/>
+    </g>`
+}
+
 // Draw a 460 × 460 SVG. Define the top side once and rotate its coordinates
 // for the other sides. Track indices match the positions in game.js.
-function board(p) {
+function board(p, step) {
   const rotate = ([x, y], s) =>
     [
       [x, y],
@@ -345,10 +375,25 @@ function board(p) {
     for (let k = 0; k < 7; k++) track.push(rotate([310 + 20 * k, 170], i))
     for (let k = 1; k <= 3; k++) track.push(rotate([430, 170 + 20 * k], i))
   }
-  // The inward turn connects two straight runs at the elbow.
+  // A start is an uncounted corner between two sides of the track.
+  function forwardPath(from, startIndex, steps, side) {
+    const first = startIndex === -1 ? side * 17 : startIndex + 1
+    const points = [from]
+    for (let n = 1; n <= steps; n++) {
+      const index = (first + n - 1) % track.length
+      if (index % 17 === 0 && !(n === 1 && startIndex === -1)) {
+        points.push(rotate([290, 30], index / 17))
+      }
+      points.push(track[index])
+    }
+    return trackArrow(points)
+  }
+
   let svg = '<svg class="board" viewBox="0 0 460 460" role="img" aria-label="Bonsai game board">'
   const dot = ([x, y], c = '#967c58', r = 6) =>
     `<circle cx="${x}" cy="${y}" r="${r}" stroke="${c}" fill="${c}" fill-opacity=".18"/>`
+  let highlights = ''
+  let numbers = ''
   const label = ([x, y], txt, c, size = 11) =>
     `<text x="${x}" y="${y + size * 0.33}" text-anchor="middle" fill="${c}" font-size="${size}" font-weight="bold">${esc(txt)}</text>`
   for (const xy of track) svg += dot(xy)
@@ -371,22 +416,37 @@ function board(p) {
     svg += dot(xy(290, 30), c, 9) + label(xy(290, 30), '★', c)
     if (!active) continue
 
+    if (step) {
+      svg += `<defs><marker id="arrow-${i}" markerUnits="userSpaceOnUse" orient="auto"
+        markerWidth="9" markerHeight="9" refX="9" refY="4.5">
+        <path d="M0 0 L9 4.5 L0 9 Z" fill="${c}"/>
+      </marker></defs>`
+    }
+
     // The nest is a two-by-two square. The four home holes point toward the center.
     const nest = (k) => xy(345 + 40 * (k % 2), 75 + 40 * Math.floor(k / 2))
     const lane = (k) => xy(230, 62 + 28 * k)
     svg += label(xy(365, 44), names[i] + (room.me === j ? ' · You' : ''), c, 13)
     for (let k = 0; k < 4; k++) svg += dot(nest(k), c, 12) + dot(lane(k), c, 9)
     for (let k = 0; k < 4; k++) {
-      const pos = p[j * 4 + k],
-        loc =
-          pos === -2 ? nest(k) : pos === -1 ? xy(290, 30) : pos >= 68 ? lane(pos - 68) : track[pos]
+      const id = j * 4 + k
+      const position = (pos) =>
+        pos === -2 ? nest(k) : pos === -1 ? xy(290, 30) : pos >= 68 ? lane(pos - 68) : track[pos]
+      const loc = position(p[id])
+      if (step && step.p[id] !== p[id]) {
+        const to = step.p[id]
+        const path = id === step.id && step.steps > 0 && to < track.length
+          ? forwardPath(loc, p[id], step.steps, i)
+          : curvedArrow(loc, position(to))
+        highlights += moveArrow(path, position(to), i, c)
+      }
       svg +=
         dot(loc, c, 10) +
-        `<circle cx="${loc[0]}" cy="${loc[1]}" r="9.5" fill="${fill}"/>` +
-        label(loc, k + 1, number, 12)
+        `<circle cx="${loc[0]}" cy="${loc[1]}" r="9.5" fill="${fill}"/>`
+      numbers += label(loc, k + 1, number, 12)
     }
   }
-  return svg + '</svg>'
+  return svg + highlights + numbers + '</svg>'
 }
 
 // The invitation can be shared with the group. Recovery links belong to one seat.
@@ -566,14 +626,15 @@ function table() {
   const opts = paths(),
     steps = opts[0]?.steps || [],
     at = prefix.length
-  const next = [
-    ...new Set(
-      opts
-        .map((o) => o.steps[at])
-        .filter(Boolean)
-        .map(describe)
-    ),
-  ]
+  // Multiple seven paths can share the same next step.
+  const choices = new Map()
+  opts.forEach(({ steps }, index) => {
+    const step = steps[at]
+    if (!step) return
+    const label = describe(step)
+    if (!choices.has(label)) choices.set(label, { label, index, step })
+  })
+  const next = [...choices.values()]
   const ready = playing && opts.length && at === steps.length
 
   // Preview the last selected step locally. Undo simply shortens the prefix.
@@ -643,14 +704,7 @@ function table() {
         ${next.length
           ? '<p>Choose a move</p><div class="choices">' +
             next
-              .map((s, i) =>
-                button(
-                  'step-' + opts.findIndex((o) => describe(o.steps[at]) === s),
-                  s,
-                  '',
-                  'outline'
-                )
-              )
+              .map(({ label, index }) => button('step-' + index, label, '', 'outline'))
               .join('') +
             '</div>'
           : ''}
@@ -675,6 +729,20 @@ function table() {
       </div>
     </div>
   `
+
+  // Only redraw the board so the move buttons keep their focus and position.
+  const show = (step) => {
+    $('.board').outerHTML = board(preview, step)
+  }
+  for (const [i, move] of main.querySelectorAll('.choices button').entries()) {
+    const { step } = next[i]
+    move.onmouseenter = () => show(step)
+    move.onmouseleave = () => show()
+    move.onfocus = () => {
+      if (move.matches(':focus-visible')) show(step)
+    }
+    move.onblur = () => show()
+  }
 }
 
 // Apply a new room revision. Keep selected exchange cards while others pass.
