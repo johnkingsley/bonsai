@@ -430,10 +430,10 @@ function board(p, step) {
       </marker></defs>`
     }
 
-    // The nest is a two-by-two square. The four home holes point toward the center.
-    const nest = (k) => xy(345 + 40 * (k % 2), 75 + 40 * Math.floor(k / 2))
-    const lane = (k) => xy(230, 62 + 28 * k)
+    // Rotate the nest center, keeping slots 1–4 in reading order on every side.
     const [nestX, nestY] = xy(365, 95)
+    const nest = (k) => [nestX + (k % 2 ? 20 : -20), nestY + (k < 2 ? -20 : 20)]
+    const lane = (k) => xy(230, 62 + 28 * k)
     svg += label([nestX, nestY - 43], names[i] + (room.me === j ? ' · You' : ''), c, 13)
     for (let k = 0; k < 4; k++) svg += dot(nest(k), c, 12) + dot(lane(k), c, 9)
     for (let k = 0; k < 4; k++) {
