@@ -311,7 +311,13 @@ function rules() {
 }
 
 // Seat colors and card labels. Keep the suit order consistent with the card IDs.
-const colors = ['#af3725', '#245d9b', '#247450', '#af6a0d']
+// Gold needs a darker outline and number against its bright fill.
+const colors = [
+  { ink: '#b01038' },
+  { ink: '#245d9b' },
+  { ink: '#247450' },
+  { ink: '#765600', fill: '#ffcf24', number: '#382700' },
+]
 const names = ['Red', 'Blue', 'Green', 'Gold']
 const side = (i) => (room.n === 2 ? i * 2 : i)
 const color = (i) => colors[side(i)]
@@ -354,14 +360,14 @@ function board(p) {
     label(
       [230, 251],
       last ? cardName(last.card) : 'Bonsai',
-      last && suitClass(last.card) ? colors[0] : '#194835',
+      last && suitClass(last.card) ? '#af3725' : '#194835',
       19
     )
   for (let i = 0; i < 4; i++) {
     const xy = (x, y) => rotate([x, y], i),
       j = room.n === 2 ? i / 2 : i
     const active = Number.isInteger(j) && j < room.n,
-      c = active ? color(j) : '#a59072'
+      { ink: c, fill = c, number = 'white' } = active ? color(j) : { ink: '#a59072' }
     svg += dot(xy(290, 30), c, 9) + label(xy(290, 30), '★', c)
     if (!active) continue
 
@@ -376,8 +382,8 @@ function board(p) {
           pos === -2 ? nest(k) : pos === -1 ? xy(290, 30) : pos >= 68 ? lane(pos - 68) : track[pos]
       svg +=
         dot(loc, c, 10) +
-        `<circle cx="${loc[0]}" cy="${loc[1]}" r="9.5" fill="${c}"/>` +
-        label(loc, k + 1, 'white', 12)
+        `<circle cx="${loc[0]}" cy="${loc[1]}" r="9.5" fill="${fill}"/>` +
+        label(loc, k + 1, number, 12)
     }
   }
   return svg + '</svg>'
@@ -467,7 +473,7 @@ function lobby() {
         { length: r.n },
         (_, i) => /* HTML */ `
           <div class="row">
-            <strong style="color:${color(i)}">
+            <strong style="color:${color(i).ink}">
               ● ${esc(r.players[i] || 'Open seat')}${i === r.me ? ' (you)' : ''}
             </strong>
             ${r.n === 4 ? 'Team ' + ((i % 2) + 1) : names[side(i)]}
@@ -591,7 +597,7 @@ function table() {
           ${r.players
             .map(
               (name, i) => /* HTML */ `
-                <div style="color:${color(i)}">
+                <div style="color:${color(i).ink}">
                   ${!g.exchange && g.turn === i ? '▶ ' : ''}${esc(name)}${me === i ? ' (you)' : ''}
                   · ${g.counts[i]}${g.exchange && g.passed[i] ? ' ✓' : ''}
                 </div>
