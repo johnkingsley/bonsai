@@ -1,0 +1,97 @@
+// Production Apache replaces this header with the TCP peer's IP. The Docker
+// gateway is the only trusted peer. Never pick an address from X-Forwarded-For.
+import { isIP } from 'node:net'
+
+const proxy = process.env.TRUSTED_PROXY_IP
+if (proxy && !isIP(proxy)) throw Error('TRUSTED_PROXY_IP must be a single IP address')
+
+function normalize(ip) {
+  if (!isIP(ip) || ip.includes('%')) return null
+  if (ip.startsWith('::ffff:') && isIP(ip.slice(7)) === 4) return ip.slice(7)
+  return ip
+}
+
+export function clientAddress(req, trusted = proxy) {
+  const peer = normalize(req.socket.remoteAddress)
+  if (!trusted) return peer
+  if (!peer || peer !== trusted) return null
+  return normalize(req.headers['x-bonsai-client-ip'])
+}
+
+// Per-client token buckets let several players share one household connection.
+// Requests refill gradually. Evict the least recently used IP when full.
+const policies = {
+  requests: [240, 1200],
+  accounts: [20, 20],
+  rooms: [12, 12],
+  joins: [30, 30],
+  sessions: [40, 40],
+  changes: [90, 120],
+}
+
+export function makeLimiter() {
+  const clients = new Map()
+  return function limit(ip, group, now = Date.now()) {
+    let client = clients.get(ip)
+    if (!client) {
+      if (clients.size >= 20000) clients.delete(clients.keys().next().value)
+      client = {}
+    }
+    clients.delete(ip)
+    clients.set(ip, client)
+    const [burst, perMinute] = policies[group]
+    const bucket = (client[group] ??= { left: burst, at: now })
+    bucket.left = Math.min(burst, bucket.left + (Math.max(0, now - bucket.at) * perMinute) / 60000)
+    bucket.at = now
+    if (bucket.left < 1) {
+      throw Object.assign(Error('Too many requests. Please try again shortly.'), {
+        client: true,
+        status: 429,
+        retry: Math.ceil(60 / perMinute),
+      })
+    }
+    bucket.left--
+  }
+}
+
+const limit = makeLimiter()
+
+export function throttle(ip, op, newSession) {
+  if (op === 'login' || op === 'register') limit(ip, 'accounts')
+  else if (op === 'create') limit(ip, 'rooms')
+  else if (['recover', 'join', 'recovery'].includes(op)) limit(ip, 'joins')
+  else if (op !== 'view' && op !== 'home') limit(ip, 'changes')
+  if (newSession) limit(ip, 'sessions')
+}
+
+export function guard(req) {
+  const ip = clientAddress(req)
+  if (!ip) throw Object.assign(Error('Invalid proxy configuration.'), { client: true, status: 403 })
+  req.clientIP = ip
+  limit(ip, 'requests')
+}
+
+// Only fixed labels, never user input. Apache writes its own connection IP
+// alongside this label in the dedicated log monitored by Fail2ban.
+export function securityEvent(req, res, event) {
+  res.setHeader('X-Bonsai-Event', event)
+  console.info(new Date().toISOString(), 'bonsai', 'event=' + event, 'ip=' + req.clientIP)
+}
+
+export function recordFailure(req, res, error) {
+  if (!req.clientIP) return
+  if (error.status === 429) {
+    res.setHeader('Retry-After', error.retry)
+    securityEvent(req, res, 'rate_limited')
+  } else if (error.status === 403) {
+    securityEvent(req, res, 'admin_denied')
+  } else if (error.client && req.operation === 'login') {
+    securityEvent(req, res, 'login_failed')
+  } else if (error.client && req.operation === 'register') {
+    securityEvent(req, res, 'registration_failed')
+  } else if (error.client && req.operation === 'recover') {
+    securityEvent(req, res, 'recovery_failed')
+  } else if (error instanceof SyntaxError || error.status === 413) {
+    securityEvent(req, res, 'invalid_request')
+  }
+}

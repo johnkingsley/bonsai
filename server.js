@@ -6,6 +6,7 @@ import { readFileSync, mkdirSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto'
 import { promisify } from 'node:util'
+import { guard, throttle, securityEvent, recordFailure } from './security.js'
 import { start, act, choices, bot, canDiscardAll } from './game.js'
 
 // Storage and session helpers
@@ -227,9 +228,7 @@ for (const row of query(
 ).all())
   queue(JSON.parse(row.state))
 
-const limits = new Map()
 setInterval(() => {
-  limits.clear()
   query('DELETE FROM sessions WHERE expires<?').run(Date.now())
   query('DELETE FROM registration_invites WHERE expires<=?').run(Date.now())
 }, 60000).unref()
@@ -311,11 +310,12 @@ async function api(b, req, res) {
 
   // Account registration, sign-in and guest sessions
   const op = b.op
-  if (typeof op === 'string' && op.startsWith('admin')) return administration(uid, b)
-  if (['register', 'login', 'create'].includes(op)) {
-    const ip = req.socket.remoteAddress
-    limits.set(ip, 1 + (limits.get(ip) || 0))
-    check(limits.get(ip) <= 40, 'Please try again in a minute.')
+  req.operation = op
+  throttle(req.clientIP, op, !uid)
+  if (typeof op === 'string' && op.startsWith('admin')) {
+    const result = administration(uid, b)
+    if (op !== 'adminList') securityEvent(req, res, 'admin_change')
+    return result
   }
   if (op === 'logout') {
     login(secret())
@@ -367,8 +367,25 @@ async function api(b, req, res) {
         throw error
       }
     } else check(row && timingSafeEqual(row.hash, hash), 'Incorrect email or password.')
+    securityEvent(req, res, op === 'login' ? 'login_success' : 'registration_success')
     login(email)
   }
+  // Don't store a new session for an unrecognized API action.
+  check(
+    [
+      'home',
+      'login',
+      'register',
+      'create',
+      'view',
+      'join',
+      'start',
+      'play',
+      'recovery',
+      'recover',
+    ].includes(op),
+    'Unknown action.'
+  )
   if (!uid) login(secret())
   const user = query('SELECT name,role FROM users WHERE email=?').get(uid)
 
@@ -430,6 +447,7 @@ async function api(b, req, res) {
     r.players[b.seat].recovery = { hash: digest(key), expires: Date.now() + 15 * 60000 }
     // Issuing a link does not change play or invalidate a pending move.
     query('UPDATE rooms SET state=? WHERE code=?').run(JSON.stringify(r), r.code)
+    securityEvent(req, res, 'recovery_issued')
     return { key }
   }
   if (op === 'recover') {
@@ -446,6 +464,7 @@ async function api(b, req, res) {
     )
     player.uid = uid
     delete player.recovery
+    securityEvent(req, res, 'recovery_success')
   } else if (op === 'join') {
     if (me < 0) {
       check(!r.g && r.players.length < r.n, 'This table is full.')
@@ -475,7 +494,8 @@ async function api(b, req, res) {
 }
 
 // Serve the allowlisted static files and accept JSON requests at /api.
-createServer(async (req, res) => {
+const server = createServer({ requestTimeout: 30000, headersTimeout: 15000 }, async (req, res) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff')
   res.setHeader(
     'Content-Security-Policy',
     "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'"
@@ -483,6 +503,7 @@ createServer(async (req, res) => {
   res.setHeader('Referrer-Policy', 'no-referrer')
   res.setHeader('Cache-Control', 'no-store')
   try {
+    guard(req)
     const path = req.url.split('?')[0]
     if (req.method === 'GET' && ['/admin', '/admin/', '/admin.js'].includes(path)) {
       requireAdmin(sessionFor(req).uid)
@@ -504,17 +525,32 @@ createServer(async (req, res) => {
       return res.end()
     }
     res.setHeader('Content-Type', 'application/json')
-    let body = ''
-    req.setEncoding('utf8')
+    const body = []
+    let bytes = 0
     for await (const chunk of req) {
-      body += chunk
-      check(body.length < 8192, 'Request too large.')
+      bytes += chunk.length
+      if (bytes > 8192)
+        throw Object.assign(Error('Request too large.'), { client: true, status: 413 })
+      body.push(chunk)
     }
-    const result = await api(JSON.parse(body), req, res)
+    const data = JSON.parse(Buffer.concat(body).toString('utf8'))
+    check(data && typeof data.op === 'string', 'Invalid request.')
+    const result = await api(data, req, res)
     res.end(JSON.stringify(result))
   } catch (e) {
-    if (!e.client) console.error(e.message)
+    recordFailure(req, res, e)
+    if (!e.client && !(e instanceof SyntaxError)) console.error('Request failed', e.code || e.name)
     res.writeHead(e.status || 400)
     res.end(JSON.stringify({ error: e.client ? e.message : 'Could not process request.' }))
   }
-}).listen(Number(process.env.PORT || 3000), process.env.HOST || '0.0.0.0')
+})
+
+server.listen(Number(process.env.PORT || 3000), process.env.HOST || '0.0.0.0')
+
+// Let in-flight requests finish and close SQLite cleanly on container updates.
+process.once('SIGTERM', () => {
+  server.close(() => {
+    db.close()
+    process.exit(0)
+  })
+})

@@ -1,0 +1,12 @@
+# /etc/fail2ban/jail.d/bonsai.local
+[bonsai]
+enabled = true
+filter = bonsai
+backend = polling
+logpath = /var/log/apache2/bonsai-security.log
+port = http,https
+protocol = tcp
+usedns = no
+maxretry = 8
+findtime = 10m
+bantime = 1h

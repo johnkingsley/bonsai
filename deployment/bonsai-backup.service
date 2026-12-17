@@ -1,0 +1,9 @@
+[Unit]
+Description=Back up the Bonsai SQLite database
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+UMask=0077
+ExecStart=/opt/bonsai/deployment/backup.sh

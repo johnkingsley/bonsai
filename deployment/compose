@@ -1,0 +1,8 @@
+#!/bin/sh
+# Always apply the production overlay, even when invoked from a timer.
+set -eu
+cd "$(dirname "$0")/.."
+if docker compose version >/dev/null 2>&1; then
+  exec docker compose -f compose.yaml -f deployment/compose.production.yaml "$@"
+fi
+exec docker-compose -f compose.yaml -f deployment/compose.production.yaml "$@"

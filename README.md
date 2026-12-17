@@ -2,6 +2,10 @@
 
 Bonsai is a browser game for two to four players. The server deals the cards, validates moves, runs practice opponents and stores games and accounts in SQLite. It uses Node.js 24 or newer with no external packages.
 
+## Linode deployment
+
+For Apache, HTTPS, Fail2ban, per-player IP throttling, container limits and daily backups, follow the [production deployment guide](deployment/README.md). Run `deployment/compose` on the VPS to include the production settings. Keep port 3000 bound to localhost.
+
 ## Run with Docker
 
 From this directory, use the command that matches your Compose installation.
@@ -30,7 +34,7 @@ docker run -d --name bonsai --restart unless-stopped \
   -e SECURE_COOKIE=1 bonsai
 ```
 
-Run a single instance with a persistent volume mounted at /data. Back up that volume with the container stopped. Compose keeps the named volume when you update the image. Removing the volume deletes accounts and games. The application stores email addresses, salted scrypt password hashes, session identifiers and match state. It has no password reset or email verification service. For a public deployment, configure request limits at the web proxy. The server also limits account and table creation requests by immediate peer IP, which may be shared behind a proxy.
+Run a single instance with a persistent volume mounted at /data. Back up that volume with the container stopped. Compose keeps the named volume when you update the image. Removing the volume deletes accounts and games. The application stores email addresses, salted scrypt password hashes, session identifiers and match state. It has no password reset or email verification service. For a public deployment, configure request limits at the web proxy. The default configuration limits requests by immediate peer IP. The production Apache configuration passes a validated client IP through the trusted Docker gateway.
 
 ## Create the first admin
 
@@ -112,7 +116,7 @@ Two players sit opposite. Three use consecutive sides and rotate the dealer afte
 
 ## Development
 
-Run `npm start` to listen on port 3000 with local data in ./data. HOST, PORT and DATA_DIR override these defaults. Run `npm test` for the engine tests. For the network tests, use a separate test database. Run these commands in one shell with port 31973 available.
+Run `npm start` to listen on port 3000 with local data in ./data. HOST, PORT and DATA_DIR override these defaults. Run `npm test` for the engine and security tests. For the network tests, use a separate test database. Run these commands in one shell with port 31973 available.
 
 ```sh
 export DATA_DIR=$(mktemp -d) HOST=127.0.0.1 PORT=31973
