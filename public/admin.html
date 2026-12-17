@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Administration · Bonsai</title>
+    <link rel="icon" href="/logo.svg" />
+    <link rel="stylesheet" href="/style.css" />
+    <script type="module" src="/admin.js"></script>
+  </head>
+  <body>
+    <header>
+      <nav>
+        <a class="brand" href="/"><img src="/logo.svg" alt="" />Bonsai</a>
+        <a href="/">← Back to games</a>
+      </nav>
+    </header>
+    <main class="admin">
+      <div class="admin-heading">
+        <h1>Administration</h1>
+        <button id="invite" disabled>+ Invite user</button>
+      </div>
+      <div class="admin-tools">
+        <div class="admin-tabs">
+          <button class="plain" id="users" aria-pressed="true">Users</button>
+          <button class="plain" id="invitations" aria-pressed="false">Invitations</button>
+        </div>
+        <input
+          type="search"
+          id="search"
+          aria-label="Search users or invitations"
+          placeholder="Search by name or email"
+        />
+      </div>
+      <p id="notice" role="status">Loading accounts…</p>
+      <section id="directory" aria-label="Directory"></section>
+    </main>
+    <dialog aria-labelledby="title">
+      <button class="close" aria-label="Close">×</button>
+      <h2 id="title"></h2>
+      <div id="fields"></div>
+      <p id="error" role="alert"></p>
+    </dialog>
+  </body>
+</html>

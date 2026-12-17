@@ -1,0 +1,520 @@
+// HTTP server and SQLite storage. The browser sends an operation (op) to /api.
+// Each room contains the seats, host, revision and optional game state (r.g).
+// Game rules live in game.js. Only view() prepares private game data for a player.
+import { createServer } from 'node:http'
+import { readFileSync, mkdirSync } from 'node:fs'
+import { DatabaseSync } from 'node:sqlite'
+import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto'
+import { promisify } from 'node:util'
+import { start, act, choices, bot, canDiscardAll } from './game.js'
+
+// Storage and session helpers
+const dir = process.env.DATA_DIR || 'data'
+mkdirSync(dir, { recursive: true })
+const db = new DatabaseSync(dir + '/bonsai.db')
+db.exec(`
+  PRAGMA busy_timeout=5000;
+  PRAGMA journal_mode=WAL;
+
+  CREATE TABLE IF NOT EXISTS users (
+    email TEXT PRIMARY KEY,
+    name TEXT,
+    salt TEXT,
+    hash BLOB
+  );
+
+  CREATE TABLE IF NOT EXISTS sessions (
+    token TEXT PRIMARY KEY,
+    uid TEXT,
+    expires INTEGER
+  );
+
+  CREATE TABLE IF NOT EXISTS registration_invites (
+    email TEXT PRIMARY KEY,
+    token_hash TEXT NOT NULL,
+    expires INTEGER NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS rooms (
+    code TEXT PRIMARY KEY,
+    host TEXT,
+    state TEXT
+  );
+
+  CREATE INDEX IF NOT EXISTS hosts ON rooms(host);
+`)
+
+const query = (sql) => db.prepare(sql)
+// Existing accounts and outstanding invitations receive the least privileged role.
+for (const table of ['users', 'registration_invites']) {
+  if (
+    !query(`PRAGMA table_info(${table})`)
+      .all()
+      .some((column) => column.name === 'role')
+  ) {
+    db.exec(`ALTER TABLE ${table} ADD COLUMN role TEXT NOT NULL DEFAULT 'team_lead'
+      CHECK(role IN ('team_lead', 'admin'))`)
+  }
+}
+const secret = () => randomBytes(32).toString('hex')
+const digest = (value) => createHash('sha256').update(value).digest('hex')
+
+// Accounts use email addresses as IDs. Guests have random IDs. Seat 0 hosts the room.
+const guestSeat = (player, i) => i > 0 && !!player?.uid && !player.uid.includes('@')
+const key = (pass, salt) => promisify(scrypt)(pass, salt, 64)
+
+function accountEmail(value) {
+  const email = String(value).trim().toLowerCase()
+  check(
+    email.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email),
+    'Enter a valid email address.'
+  )
+  return email
+}
+
+// Admins can invite team leads. Only the server console can issue an admin invitation.
+// Only the digest is stored. Reissuing for the same address replaces the old code.
+function manageInvite(command, address, site) {
+  const email = accountEmail(address)
+  if (command === 'revoke') {
+    const result = query('DELETE FROM registration_invites WHERE email=?').run(email)
+    return result.changes ? 'Invitation revoked.' : 'No pending invitation.'
+  }
+
+  check(!query('SELECT 1 FROM users WHERE email=?').get(email), 'Account already exists.')
+  const token = randomBytes(24).toString('base64url')
+  let invitation = token
+  if (site) {
+    const url = new URL(site)
+    check(
+      url.protocol === 'https:' ||
+        (url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)),
+      'Use an HTTPS site URL or local HTTP address.'
+    )
+    invitation = url.origin + '/#register=' + token
+  }
+  query(
+    'INSERT OR REPLACE INTO registration_invites(email,token_hash,expires,role) VALUES(?,?,?,?)'
+  ).run(
+    email,
+    digest(token),
+    Date.now() + 7 * 86400000,
+    command === 'invite-admin' ? 'admin' : 'team_lead'
+  )
+  return invitation
+}
+
+if (process.argv[2]) {
+  try {
+    const [, , command, address, site] = process.argv
+    check(
+      ['invite', 'invite-admin', 'revoke'].includes(command) && address,
+      'Usage: node server.js invite|invite-admin EMAIL [SITE_URL] or node server.js revoke EMAIL'
+    )
+    console.log(manageInvite(command, address, site))
+  } catch (error) {
+    console.error(error.message)
+    process.exitCode = 1
+  }
+  db.close()
+  process.exit()
+}
+
+// Load the public files once at startup. Restart the server after editing them.
+const files = {}
+const adminPage = readFileSync('public/admin.html')
+const adminScript = readFileSync('public/admin.js')
+for (const [name, type] of Object.entries({
+  'index.html': 'text/html',
+  'tree.webp': 'image/webp',
+  'style.css': 'text/css',
+  'app.js': 'text/javascript',
+  'logo.svg': 'image/svg+xml',
+})) {
+  files['/' + name] = [type, readFileSync('public/' + name)]
+}
+
+function check(ok, msg) {
+  if (!ok) throw Object.assign(Error(msg), { client: true })
+}
+function clean(v) {
+  check(typeof v === 'string' && v.trim() && v.length <= 24, 'Enter a name up to 24 characters.')
+  return v.trim()
+}
+
+// Every visible change increments the revision checked by polling clients.
+function save(r) {
+  r.rev++
+  query('INSERT OR REPLACE INTO rooms VALUES(?,?,?)').run(r.code, r.host, JSON.stringify(r))
+}
+
+function getRoom(code) {
+  const row = query('SELECT state FROM rooms WHERE code=?').get(String(code))
+  check(row, 'Game not found. Check your invite code.')
+  return JSON.parse(row.state)
+}
+
+function summary({ code, name, time, n, players, g }) {
+  return {
+    code,
+    name,
+    time,
+    n,
+    count: players.length,
+    status: g?.winner != null ? 'Finished' : g ? 'Playing' : 'Waiting',
+  }
+}
+
+// Send only the requesting player’s hand and legal moves. The deck, other hands
+// and private exchange selections stay on the server.
+function view(r, uid, rev) {
+  const me = r.players.findIndex((x) => x.uid === uid)
+  if (rev === r.rev) return { same: true }
+  const room = {
+    ...summary(r),
+    me,
+    rev: r.rev,
+    host: uid === r.host,
+    players: r.players.map((x) => x.name),
+  }
+  if (room.host && r.g?.winner == null) room.recoverable = r.players.map(guestSeat)
+  if (r.g && me >= 0) {
+    const { hands, deck, passes, ...state } = r.g
+    const options = choices(r.g, me)
+    room.game = {
+      ...state,
+      counts: hands.map((h) => h.length),
+      passed: passes.map(Boolean),
+      hand: hands[me],
+      options,
+      canDiscardAll: canDiscardAll(options, hands[me]),
+    }
+  }
+  return room
+}
+
+// Resolve computer exchanges immediately. Return true if a bot should play next.
+function bots(r) {
+  const g = r.g
+  if (!g || g.winner != null) return false
+  if (g.exchange) {
+    r.players.forEach((p, i) => {
+      if (p.bot && !g.passes[i]) bot(g, i)
+    })
+  }
+  return !g.exchange && r.players[g.turn].bot
+}
+
+// Schedule one move at a time per room so people can follow computer turns.
+const pending = new Set()
+
+function queue(r) {
+  if (pending.has(r.code) || !bots(r)) return
+  pending.add(r.code)
+  setTimeout(() => {
+    pending.delete(r.code)
+    const current = getRoom(r.code)
+    if (!bots(current)) return
+    bot(current.g, current.g.turn)
+    queue(current)
+    save(current)
+  }, 1100)
+}
+
+// Resume any pending computer turns after a server restart.
+for (const row of query(
+  "SELECT state FROM rooms WHERE json_extract(state,'$.g.turn') IS NOT NULL AND json_extract(state,'$.g.winner') IS NULL"
+).all())
+  queue(JSON.parse(row.state))
+
+const limits = new Map()
+setInterval(() => {
+  limits.clear()
+  query('DELETE FROM sessions WHERE expires<?').run(Date.now())
+  query('DELETE FROM registration_invites WHERE expires<=?').run(Date.now())
+}, 60000).unref()
+
+function sessionFor(req) {
+  const token = req.headers.cookie?.match(/(?:^|; *)bonsai=([a-f0-9]{64})(?:;|$)/)?.[1]
+  const session =
+    token && query('SELECT uid FROM sessions WHERE token=? AND expires>?').get(token, Date.now())
+  return { token, uid: session?.uid }
+}
+
+// Look up the current role on every protected request, including existing sessions.
+function requireAdmin(uid) {
+  if (!uid || !query("SELECT 1 FROM users WHERE email=? AND role='admin'").get(uid)) {
+    throw Object.assign(Error('Administrator access required.'), { client: true, status: 403 })
+  }
+}
+
+function administration(uid, b) {
+  requireAdmin(uid)
+  if (b.op === 'adminInvite') return { invite: manageInvite('invite', b.email) }
+  if (b.op === 'adminRevoke') return { message: manageInvite('revoke', b.email) }
+  if (b.op === 'adminEdit') {
+    const email = accountEmail(b.email)
+    check(['admin', 'team_lead'].includes(b.role), 'Choose a valid role.')
+    // The conditional update keeps the final administrator even with simultaneous edits.
+    const result = query(`UPDATE users SET name=?, role=? WHERE email=? AND
+      (role!='admin' OR ?='admin' OR (SELECT count(*) FROM users WHERE role='admin')>1)`).run(
+      clean(b.name),
+      b.role,
+      email,
+      b.role
+    )
+    check(result.changes, 'Keep at least one admin. Refresh if this account changed.')
+    return { lostAccess: email === uid && b.role !== 'admin' }
+  }
+  check(b.op === 'adminList', 'Unknown admin action.')
+  const users = query('SELECT email,name,role FROM users ORDER BY name COLLATE NOCASE,email').all()
+  const accounts = new Map(users.map((user) => [user.email, { ...user, games: [] }]))
+  // Project only schedule details. Never return seat credentials, room codes or cards.
+  for (const { state } of query('SELECT state FROM rooms').iterate()) {
+    const room = JSON.parse(state)
+    if (room.scheduled === false || room.players.some((player) => player.bot)) continue
+    const { name, time, status, count, n } = summary(room)
+    for (const player of room.players) {
+      accounts.get(player.uid)?.games.push({
+        name,
+        time,
+        status,
+        count,
+        n,
+        host: room.host === player.uid,
+        legacy: room.scheduled == null,
+      })
+    }
+  }
+  const invitations = query(
+    'SELECT email,role,expires FROM registration_invites WHERE expires>? ORDER BY expires'
+  ).all(Date.now())
+  return { me: uid, users: [...accounts.values()], invitations }
+}
+
+// Resolve the session cookie before handling accounts, rooms or game actions.
+async function api(b, req, res) {
+  let { token, uid } = sessionFor(req)
+  function login(id) {
+    const t = secret()
+    if (token) query('DELETE FROM sessions WHERE token=?').run(token)
+    query('INSERT INTO sessions VALUES(?,?,?)').run(t, id, Date.now() + 90 * 86400000)
+    res.setHeader(
+      'Set-Cookie',
+      'bonsai=' +
+        t +
+        '; Path=/; HttpOnly; SameSite=Lax; Max-Age=7776000' +
+        (process.env.SECURE_COOKIE === '1' ? '; Secure' : '')
+    )
+    uid = id
+  }
+
+  // Account registration, sign-in and guest sessions
+  const op = b.op
+  if (typeof op === 'string' && op.startsWith('admin')) return administration(uid, b)
+  if (['register', 'login', 'create'].includes(op)) {
+    const ip = req.socket.remoteAddress
+    limits.set(ip, 1 + (limits.get(ip) || 0))
+    check(limits.get(ip) <= 40, 'Please try again in a minute.')
+  }
+  if (op === 'logout') {
+    login(secret())
+    return {}
+  }
+  if (op === 'register' || op === 'login') {
+    const email = accountEmail(b.email)
+    check(
+      typeof b.password === 'string' && b.password.length >= 8 && b.password.length <= 256,
+      'Use 8–256 characters for your password.'
+    )
+    const inviteError = 'Use a valid, unexpired account invitation and the invited email address.'
+    let inviteHash
+    if (op === 'register') {
+      check(typeof b.invite === 'string' && /^[\w-]{32}$/.test(b.invite), inviteError)
+      inviteHash = digest(b.invite)
+      check(
+        query(
+          'SELECT 1 FROM registration_invites WHERE email=? AND token_hash=? AND expires>?'
+        ).get(email, inviteHash, Date.now()),
+        inviteError
+      )
+    }
+    const row = query('SELECT * FROM users WHERE email=?').get(email)
+    const salt = row?.salt || secret(),
+      hash = await key(b.password, salt)
+    if (op === 'register') {
+      // Recheck after asynchronous hashing. Both writes must succeed together.
+      const name = clean(b.name)
+      db.exec('BEGIN IMMEDIATE')
+      try {
+        const invitation = query(
+          'DELETE FROM registration_invites WHERE email=? AND token_hash=? AND expires>? RETURNING role'
+        ).get(email, inviteHash, Date.now())
+        check(invitation, inviteError)
+        check(
+          query('INSERT OR IGNORE INTO users(email,name,salt,hash,role) VALUES(?,?,?,?,?)').run(
+            email,
+            name,
+            salt,
+            hash,
+            invitation.role
+          ).changes,
+          'Email already registered. Sign in instead.'
+        )
+        db.exec('COMMIT')
+      } catch (error) {
+        db.exec('ROLLBACK')
+        throw error
+      }
+    } else check(row && timingSafeEqual(row.hash, hash), 'Incorrect email or password.')
+    login(email)
+  }
+  if (!uid) login(secret())
+  const user = query('SELECT name,role FROM users WHERE email=?').get(uid)
+
+  // List games by seat membership so both guests and hosts can resume.
+  if (['home', 'register', 'login'].includes(op)) {
+    const rooms = query(`SELECT state FROM rooms WHERE EXISTS (
+    SELECT 1 FROM json_each(rooms.state,'$.players') AS player
+    WHERE json_extract(player.value,'$.uid')=?
+  ) ORDER BY rowid DESC`)
+      .all(uid)
+      .map((x) => summary(JSON.parse(x.state)))
+    return { user, rooms }
+  }
+
+  // An immediate room can have a guest host. Scheduling requires an account.
+  if (op === 'create') {
+    check([2, 3, 4].includes(b.n), 'Select 2–4 players.')
+    if (b.time) {
+      check(user, 'Sign in to schedule a game.')
+      check(
+        Number.isSafeInteger(b.time) && b.time > Date.now() && b.time < 8.64e15,
+        'Choose a future date and time.'
+      )
+    }
+    const r = {
+      code: randomBytes(7).toString('hex'),
+      host: uid,
+      name: clean(b.title),
+      time: b.time || Date.now(),
+      scheduled: Boolean(b.time),
+      n: b.n,
+      rev: 0,
+      players: [{ uid, name: clean(b.name) }],
+    }
+    if (b.practice) {
+      for (let i = 1; i < r.n; i++)
+        r.players.push({ bot: true, name: ['', 'Sora', 'Ren', 'Hana'][i] + ' (bot)' })
+      r.g = start(r.n)
+      queue(r)
+    }
+    save(r)
+    return view(r, uid)
+  }
+
+  // Operations on an existing room
+  const r = getRoom(b.code)
+  const me = r.players.findIndex((x) => x.uid === uid)
+  if (op === 'view') return view(r, uid, b.rev)
+
+  // Only the host issues recovery links. Store the hash, then consume it when
+  // the new browser confirms the transfer. The seat keeps its hand and pawns.
+  if (op === 'recovery') {
+    check(
+      uid === r.host && r.g?.winner == null,
+      'Only the host can help a guest rejoin an unfinished game.'
+    )
+    check(Number.isInteger(b.seat) && guestSeat(r.players[b.seat], b.seat), 'Choose a guest seat.')
+    const key = secret()
+    r.players[b.seat].recovery = { hash: digest(key), expires: Date.now() + 15 * 60000 }
+    // Issuing a link does not change play or invalidate a pending move.
+    query('UPDATE rooms SET state=? WHERE code=?').run(JSON.stringify(r), r.code)
+    return { key }
+  }
+  if (op === 'recover') {
+    check(me < 0, 'You already have a seat in this game.')
+    const hash = digest(String(b.key))
+    const player = r.players[b.seat]
+    check(
+      Number.isInteger(b.seat) &&
+        guestSeat(player, b.seat) &&
+        player.recovery?.hash === hash &&
+        player.recovery.expires > Date.now() &&
+        r.g?.winner == null,
+      'Link expired or already used. Ask the host for a new link.'
+    )
+    player.uid = uid
+    delete player.recovery
+  } else if (op === 'join') {
+    if (me < 0) {
+      check(!r.g && r.players.length < r.n, 'This table is full.')
+      const name = clean(b.name)
+      check(!r.players.some((x) => x.name === name), 'That name is taken.')
+      r.players.push({ uid, name })
+    }
+  } else if (op === 'start') {
+    check(uid === r.host && !r.g && r.players.length === r.n, 'Wait for all players to join.')
+    r.g = start(r.n)
+  } else if (op === 'play') {
+    // Moves need the current revision. Players can submit exchanges concurrently
+    // as long as they are still exchanging for the same round.
+    check(
+      me >= 0 && r.g && (b.rev === r.rev || (r.g.exchange && b.round === r.g.round)),
+      'Table changed. Try again.'
+    )
+    try {
+      act(r.g, me, b)
+    } catch {
+      check(false, 'Invalid move. Please try again.')
+    }
+  } else check(false, 'Unknown action.')
+  queue(r)
+  save(r)
+  return view(r, uid)
+}
+
+// Serve the allowlisted static files and accept JSON requests at /api.
+createServer(async (req, res) => {
+  res.setHeader(
+    'Content-Security-Policy',
+    "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'"
+  )
+  res.setHeader('Referrer-Policy', 'no-referrer')
+  res.setHeader('Cache-Control', 'no-store')
+  try {
+    const path = req.url.split('?')[0]
+    if (req.method === 'GET' && ['/admin', '/admin/', '/admin.js'].includes(path)) {
+      requireAdmin(sessionFor(req).uid)
+      const script = path === '/admin.js'
+      res.setHeader('Content-Type', script ? 'text/javascript' : 'text/html')
+      return res.end(script ? adminScript : adminPage)
+    }
+    const file = files[path === '/' ? '/index.html' : path]
+    if (req.method === 'GET' && file) {
+      res.setHeader('Content-Type', file[0])
+      return res.end(file[1])
+    }
+    if (
+      path !== '/api' ||
+      req.method !== 'POST' ||
+      req.headers['content-type'] !== 'application/json'
+    ) {
+      res.writeHead(404)
+      return res.end()
+    }
+    res.setHeader('Content-Type', 'application/json')
+    let body = ''
+    req.setEncoding('utf8')
+    for await (const chunk of req) {
+      body += chunk
+      check(body.length < 8192, 'Request too large.')
+    }
+    const result = await api(JSON.parse(body), req, res)
+    res.end(JSON.stringify(result))
+  } catch (e) {
+    if (!e.client) console.error(e.message)
+    res.writeHead(e.status || 400)
+    res.end(JSON.stringify({ error: e.client ? e.message : 'Could not process request.' }))
+  }
+}).listen(Number(process.env.PORT || 3000), process.env.HOST || '0.0.0.0')

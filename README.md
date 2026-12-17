@@ -1,0 +1,126 @@
+# Bonsai
+
+Bonsai is a browser game for two to four players. The server deals the cards, validates moves, runs practice opponents and stores games and accounts in SQLite. It uses Node.js 24 or newer with no external packages.
+
+## Run with Docker
+
+From this directory, use the command that matches your Compose installation.
+
+- Standalone Compose (installed on this workstation) — `docker-compose up -d --build`
+- Docker Compose plugin — `docker compose up -d --build`
+
+If Docker reports `unknown shorthand flag: 'd'`, check `docker-compose version` and use the hyphenated command if available. Open http://127.0.0.1:3000 on the host.
+
+For Internet play, point a domain at your server, enable HTTPS on your web server, and proxy the entire site to the loopback port. Use a dedicated hostname. For example, with Caddy running on the host, replace the example domain in this Caddyfile.
+
+```
+bonsai.example.org {
+    reverse_proxy 127.0.0.1:3000
+}
+```
+
+Set `SECURE_COOKIE=1` in a file called `.env` beside compose.yaml for HTTPS and rerun the startup command above. Open the public HTTPS URL before copying invitations. Each invite uses the origin in the address bar. The game polls over HTTP and requires no additional ports.
+
+Without Compose, use the following commands for a server behind HTTPS.
+
+```sh
+docker build -t bonsai .
+docker run -d --name bonsai --restart unless-stopped \
+  -p 127.0.0.1:3000:3000 -v bonsai-data:/data \
+  -e SECURE_COOKIE=1 bonsai
+```
+
+Run a single instance with a persistent volume mounted at /data. Back up that volume with the container stopped. Compose keeps the named volume when you update the image. Removing the volume deletes accounts and games. The application stores email addresses, salted scrypt password hashes, session identifiers and match state. It has no password reset or email verification service. For a public deployment, configure request limits at the web proxy. The server also limits account and table creation requests by immediate peer IP, which may be shared behind a proxy.
+
+## Create the first admin
+
+With the service running, replace the email below with your own. Use the public HTTPS site URL instead of localhost for a remote server.
+
+```sh
+docker-compose exec bonsai node server.js invite-admin you@example.com http://localhost:3000
+```
+
+Open the printed private link in a signed-out browser and complete registration with the invited address. The account receives the admin role when you register. Omit the URL to print a code for **Use invitation** instead. Only someone with console access can issue an admin invitation. Do not share the link or code.
+
+## Manage accounts
+
+Sign in as an admin and select **Admin** in the navigation bar, or open `/admin`. Both the page and the API check the role on the server. Team leads can schedule and host games. Admins can do everything a team lead can do and manage accounts.
+
+- Search users by name or email. Each registered account lists scheduled games hosted or joined, including the local start time, seat count and status. Instant and practice games are excluded. Older versions did not distinguish instant games from scheduled games, so older multiplayer rooms may also appear.
+- Select **Edit** to change a display name or switch between **Admin** and **Team lead**. At least one admin must remain. Existing game seat names stay as originally entered. Email addresses are permanent sign-in identifiers.
+- Select **Invite user** to create a team lead invitation. Copy the private link or open your email app. Use **Pending invitations** to see expiry dates or revoke a link. To add an admin, invite a team lead and promote them after registration.
+
+## Invite a team lead from the console
+
+Existing accounts keep working after an upgrade and default to team lead. Guests can still join through an ordinary game link, and anyone can start an immediate game. Scheduling requires an account.
+
+For an existing installation using standalone Compose 1.29, rebuild and replace the service before using the new commands. Keep the named data volume. The server adds the invitations table automatically.
+
+```sh
+docker-compose build
+docker-compose stop bonsai
+docker-compose rm -f bonsai
+docker-compose up -d
+```
+
+With the service running, replace the sample address and site URL below. For the first admin use the invite-admin command above.
+
+```sh
+docker-compose exec bonsai node server.js invite friend@example.com https://bonsai.example.org
+```
+
+Send the printed link privately to the invited address. Bonsai does not send email. Opening it fills in the account invitation code. The recipient enters their display name, invited email address and a password. The account is signed in after successful registration.
+
+Omit the site URL to print just a code. The recipient can select **Sign in** and then **Use an account invitation** to enter the code or paste the link. This also works on phones.
+
+```sh
+docker-compose exec bonsai node server.js invite friend@example.com
+```
+
+Invitations expire after seven days and work once. Issuing another for the same email replaces the previous one. To cancel a pending invitation, run the following command. This leaves existing accounts unchanged.
+
+```sh
+docker-compose exec bonsai node server.js revoke friend@example.com
+```
+
+Treat the invitation like a password. Anyone with both the link and the invited email address can register before the recipient. An account invitation is separate from a game code or a guest seat recovery link.
+
+For the Docker Compose plugin use `docker compose` in place of `docker-compose`. When running directly with Node, run `node server.js invite EMAIL [SITE_URL]` or `node server.js revoke EMAIL` in the project directory with the server's DATA_DIR.
+
+## Play
+
+- Choose **Play now** to host an immediate table or play with computer players.
+- To plan ahead, choose **Schedule a game**, sign in with your account, and choose a date and time in your browser's time zone. The invitation includes the host's time zone and the lobby displays each visitor's local time.
+- Use **Copy invite**, **Email invite** or the device share sheet where supported. The host sends the message through their own app. There is no mail server or automated reminder. Keep the invitation private since anyone with it can take an open seat.
+- Guests enter a display name. Use separate browser profiles to test multiple players.
+- Seats are assigned in join order. With four players, seats 1 and 3 are partners, as are seats 2 and 4. The host starts once everyone has joined. The time is a meeting time and allows an early start.
+- Select cards and confirm the exchange. On your turn select a playable card and choose a numbered pawn move. The preview updates the board before you confirm. For sevens, choose moves until all seven steps are allocated.
+
+## Rejoin a game
+
+Open the homepage and select **Resume game** under **Your games**. Waiting games have an **Open lobby** link. The original invitation also works. Players who joined while signed in can sign back into the same account on another device. Guests need their original browser profile and its 90-day cookie.
+
+If a guest loses that cookie or changes devices, the host can select **Help a guest rejoin** in the lobby or at the table. Select the guest and privately send them the recovery link. Anyone with this link can take that seat, so verify the recipient. It expires after 15 minutes, works once and supersedes the previous link for that seat.
+
+Opening the link prompts the guest to confirm **Resume game**. Confirmation transfers that seat and hand to the receiving browser or signed-in account. The old session loses access to that seat. Other games are unaffected. A person already seated in the same game cannot claim another seat. Hosts cannot transfer registered players, computer players or their own seat. Sign in before hosting to retain access across devices.
+
+## Rule interpretations
+
+If no card can be played, choose one card to discard (Jokers last) or use **Discard all** to sit out until the next deal. Even if a block clears, a player who discarded their hand waits for the next deal. Computer players discard all when all their pawns are in the nest and no card can get them out. The photo gives 17 track spaces per quarter plus an uncounted start. Four moves back from start onto the fourth preceding hole. Coming forward, a pawn enters home after the last hole before its own start. Finished homes stay protected. A Jack swaps two track pawns of different colors. A split seven moves each selected pawn once. A tied low cut uses the first tied seat.
+
+Two players sit opposite. Three use consecutive sides and rotate the dealer after the last complete four-card deal. Both variants are individual races. In four-player games both partners must finish.
+
+## Development
+
+Run `npm start` to listen on port 3000 with local data in ./data. HOST, PORT and DATA_DIR override these defaults. Run `npm test` for the engine tests. For the network tests, use a separate test database. Run these commands in one shell with port 31973 available.
+
+```sh
+export DATA_DIR=$(mktemp -d) HOST=127.0.0.1 PORT=31973
+node server.js &
+server_pid=$!
+sleep 1
+node test/network.mjs http://127.0.0.1:31973
+kill "$server_pid"
+```
+
+The network tests use the local invitation command and check registration, expiration, revocation, scheduling, guest seats, privacy, exchange, play and seat recovery.

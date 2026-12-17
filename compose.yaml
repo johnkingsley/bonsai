@@ -1,0 +1,12 @@
+services:
+  bonsai:
+    build: .
+    ports:
+      - "127.0.0.1:3000:3000"
+    volumes:
+      - bonsai-data:/data
+    environment:
+      SECURE_COOKIE: ${SECURE_COOKIE:-0}
+    restart: unless-stopped
+volumes:
+  bonsai-data:
