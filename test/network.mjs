@@ -157,5 +157,50 @@ if (server) {
   const practice = await manager('create', { ...instant, name: 'Admin', practice: true })
   assert.equal(practice.status, 'Playing')
   assert.equal(practice.host, true)
+  // Mixed tables keep bot and host positions when friends join.
+  await host('create', { ...instant, seats: ['you', 'you'] }, 400)
+  await host('create', { ...instant, seats: ['bot'] }, 400)
+  const mixed = await host('create', {
+    ...instant, n: 4, seats: ['friend', 'bot', 'you', 'bot'],
+  })
+  assert.equal(mixed.me, 2)
+  assert.equal(mixed.count, 3)
+  assert.equal(mixed.status, 'Waiting')
+  await host('start', { code: mixed.code }, 400)
+  const joined = await guests[2]('join', { code: mixed.code, name: 'Alex' })
+  assert.equal(joined.me, 0)
+  const started = await host('start', { code: mixed.code })
+  assert.deepEqual(started.game.passed, [false, true, false, true])
+  assert.equal(started.game.hand.length, 5)
+
+  // An unseated host can resume, recover guests (including seat zero), and watch.
+  const watch = await host('create', {
+    title: 'Watching', n: 4, seats: ['friend', 'bot', 'friend', 'bot'],
+  })
+  const match = { code: watch.code }
+  assert.equal(watch.me, -1)
+  assert.equal(watch.count, 2)
+  assert.ok((await host('home')).rooms.some((r) => r.code === watch.code))
+  await host('join', { ...match, name: 'Host' }, 400)
+  await guests[3]('join', { ...match, name: 'Pat' })
+  assert.equal((await guests[0]('join', { ...match, name: 'Sam' })).me, 2)
+  await host('recovery', { ...match, seat: 1 }, 400)
+  const transfer = { ...match, seat: 0, ...await host('recovery', { ...match, seat: 0 }) }
+  await host('recover', transfer, 400)
+  assert.equal((await guests[2]('recover', transfer)).me, 0)
+  const spectator = await host('start', match)
+  assert.equal(spectator.host, true)
+  assert.deepEqual(spectator.game.hand, [])
+  assert.deepEqual(spectator.game.options, {})
+  assert.ok(!spectator.game.hands && !spectator.game.deck && !spectator.game.passes)
+  await host('play', { ...match, rev: spectator.rev, cards: [0] }, 400)
+  for (const player of [guests[2], guests[0]]) {
+    const { game } = await player('view', match)
+    await player('play', { ...match, round: game.round, cards: game.hand.slice(0, 1) })
+  }
+  assert.equal((await host('view', match)).game.exchange, 0)
+  const demo = await host('create', { ...instant, seats: ['bot', 'bot'] })
+  assert.equal(demo.me, -1)
+  assert.equal(demo.game.exchange, 0)
   console.log('Network checks passed for', code)
 }

@@ -60,8 +60,8 @@ for (const table of ['users', 'registration_invites']) {
 const secret = () => randomBytes(32).toString('hex')
 const digest = (value) => createHash('sha256').update(value).digest('hex')
 
-// Accounts use email addresses as IDs. Guests have random IDs. Seat 0 hosts the room.
-const guestSeat = (player, i) => i > 0 && !!player?.uid && !player.uid.includes('@')
+// Accounts use email addresses as IDs. Guests have random IDs.
+const guestSeat = (player, host) => player?.uid !== host && !!player?.uid && !player.uid.includes('@')
 const key = (pass, salt) => promisify(scrypt)(pass, salt, 64)
 
 function accountEmail(value) {
@@ -152,7 +152,10 @@ function save(r) {
 function getRoom(code) {
   const row = query('SELECT state FROM rooms WHERE code=?').get(String(code))
   check(row, 'Game not found. Check your invite code.')
-  return JSON.parse(row.state)
+  const room = JSON.parse(row.state)
+  // Older waiting rooms only stored occupied seats.
+  while (room.players.length < room.n) room.players.push(null)
+  return room
 }
 
 function summary({ code, name, time, n, players, g }) {
@@ -161,7 +164,7 @@ function summary({ code, name, time, n, players, g }) {
     name,
     time,
     n,
-    count: players.length,
+    count: players.filter(Boolean).length,
     status: g?.winner != null ? 'Finished' : g ? 'Playing' : 'Waiting',
   }
 }
@@ -169,26 +172,27 @@ function summary({ code, name, time, n, players, g }) {
 // Send only the requesting player’s hand and legal moves. The deck, other hands
 // and private exchange selections stay on the server.
 function view(r, uid, rev) {
-  const me = r.players.findIndex((x) => x.uid === uid)
+  const me = r.players.findIndex((x) => x?.uid === uid)
   if (rev === r.rev) return { same: true }
   const room = {
     ...summary(r),
     me,
     rev: r.rev,
     host: uid === r.host,
-    players: r.players.map((x) => x.name),
+    players: r.players.map((x) => x?.name ?? null),
   }
-  if (room.host && r.g?.winner == null) room.recoverable = r.players.map(guestSeat)
-  if (r.g && me >= 0) {
+  if (room.host && r.g?.winner == null) room.recoverable = r.players.map((p) => guestSeat(p, r.host))
+  if (r.g && (me >= 0 || room.host)) {
     const { hands, deck, passes, ...state } = r.g
-    const options = choices(r.g, me)
+    const options = me >= 0 ? choices(r.g, me) : {}
+    const hand = hands[me] ?? []
     room.game = {
       ...state,
       counts: hands.map((h) => h.length),
       passed: passes.map(Boolean),
-      hand: hands[me],
+      hand,
       options,
-      canDiscardAll: canDiscardAll(options, hands[me]),
+      canDiscardAll: canDiscardAll(options, hand),
     }
   }
   return room
@@ -271,9 +275,10 @@ function administration(uid, b) {
   // Project only schedule details. Never return seat credentials, room codes or cards.
   for (const { state } of query('SELECT state FROM rooms').iterate()) {
     const room = JSON.parse(state)
-    if (room.scheduled === false || room.players.some((player) => player.bot)) continue
+    if (room.scheduled === false || room.players.some((player) => player?.bot)) continue
     const { name, time, status, count, n } = summary(room)
     for (const player of room.players) {
+      if (!player) continue
       accounts.get(player.uid)?.games.push({
         name,
         time,
@@ -395,13 +400,13 @@ async function api(b, req, res) {
   }
   if (!uid) login(secret())
 
-  // List games by seat membership so both guests and hosts can resume.
+  // Hosts can resume even when they are watching.
   if (['home', 'register', 'login'].includes(op)) {
-    const rooms = query(`SELECT state FROM rooms WHERE EXISTS (
+    const rooms = query(`SELECT state FROM rooms WHERE host=? OR EXISTS (
     SELECT 1 FROM json_each(rooms.state,'$.players') AS player
     WHERE json_extract(player.value,'$.uid')=?
   ) ORDER BY rowid DESC`)
-      .all(uid)
+      .all(uid, uid)
       .map((x) => summary(JSON.parse(x.state)))
     return { user, rooms }
   }
@@ -414,6 +419,24 @@ async function api(b, req, res) {
         'Choose a future date and time.'
       )
     }
+    // Keep the original defaults for scheduled games and older clients.
+    const seats = b.seats === undefined
+      ? ['you', ...Array(b.n - 1).fill(b.practice ? 'bot' : 'friend')]
+      : b.seats
+    check(
+      Array.isArray(seats) && seats.length === b.n &&
+        seats.every((seat) => ['you', 'friend', 'bot'].includes(seat)) &&
+        seats.filter((seat) => seat === 'you').length <= 1,
+      'Choose a player for each seat and assign yourself at most once.'
+    )
+    check(!b.time || (!b.practice && b.seats === undefined), 'Schedule a game with friends.')
+    const players = seats.map((seat, i) => {
+      if (seat === 'you') return { uid, name: clean(b.name) }
+      if (seat === 'bot') return { bot: true, name: ['Aki', 'Sora', 'Ren', 'Hana'][i] + ' (bot)' }
+      return null
+    })
+    const names = players.filter(Boolean).map((player) => player.name)
+    check(new Set(names).size === names.length, 'That name is taken.')
     const r = {
       code: randomBytes(7).toString('hex'),
       host: uid,
@@ -422,11 +445,9 @@ async function api(b, req, res) {
       scheduled: Boolean(b.time),
       n: b.n,
       rev: 0,
-      players: [{ uid, name: clean(b.name) }],
+      players,
     }
-    if (b.practice) {
-      for (let i = 1; i < r.n; i++)
-        r.players.push({ bot: true, name: ['', 'Sora', 'Ren', 'Hana'][i] + ' (bot)' })
+    if (players.every(Boolean)) {
       r.g = start(r.n)
       queue(r)
     }
@@ -436,7 +457,7 @@ async function api(b, req, res) {
 
   // Operations on an existing room
   const r = getRoom(b.code)
-  const me = r.players.findIndex((x) => x.uid === uid)
+  const me = r.players.findIndex((x) => x?.uid === uid)
   if (op === 'view') return view(r, uid, b.rev)
 
   // Only the host issues recovery links. Store the hash, then consume it when
@@ -446,7 +467,7 @@ async function api(b, req, res) {
       uid === r.host && r.g?.winner == null,
       'Only the host can help a guest rejoin an unfinished game.'
     )
-    check(Number.isInteger(b.seat) && guestSeat(r.players[b.seat], b.seat), 'Choose a guest seat.')
+    check(Number.isInteger(b.seat) && guestSeat(r.players[b.seat], r.host), 'Choose a guest seat.')
     const key = secret()
     r.players[b.seat].recovery = { hash: digest(key), expires: Date.now() + 15 * 60000 }
     // Issuing a link does not change play or invalidate a pending move.
@@ -455,12 +476,13 @@ async function api(b, req, res) {
     return { key }
   }
   if (op === 'recover') {
+    check(uid !== r.host, 'Hosts cannot claim guest seats.')
     check(me < 0, 'You already have a seat in this game.')
     const hash = digest(String(b.key))
     const player = r.players[b.seat]
     check(
       Number.isInteger(b.seat) &&
-        guestSeat(player, b.seat) &&
+        guestSeat(player, r.host) &&
         player.recovery?.hash === hash &&
         player.recovery.expires > Date.now() &&
         r.g?.winner == null,
@@ -471,13 +493,15 @@ async function api(b, req, res) {
     securityEvent(req, res, 'recovery_success')
   } else if (op === 'join') {
     if (me < 0) {
-      check(!r.g && r.players.length < r.n, 'This table is full.')
+      check(uid !== r.host, 'You are hosting without a seat.')
+      const seat = r.players.indexOf(null)
+      check(!r.g && seat >= 0, 'This table is full.')
       const name = clean(b.name)
-      check(!r.players.some((x) => x.name === name), 'That name is taken.')
-      r.players.push({ uid, name })
+      check(!r.players.some((x) => x?.name === name), 'That name is taken.')
+      r.players[seat] = { uid, name }
     }
   } else if (op === 'start') {
-    check(uid === r.host && !r.g && r.players.length === r.n, 'Wait for all players to join.')
+    check(uid === r.host && !r.g && r.players.every(Boolean), 'Wait for all players to join.')
     r.g = start(r.n)
   } else if (op === 'play') {
     // Moves need the current revision. Players can submit exchanges concurrently

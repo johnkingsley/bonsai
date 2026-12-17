@@ -59,7 +59,7 @@ const code = new URLSearchParams(location.search).get('game')
 // Keep registration secrets out of HTTP request URLs and remove them from browser history.
 let invite = location.hash.match(/^#register=([\w-]{32})$/)?.[1]
 if (invite) history.replaceState(null, '', location.pathname + location.search)
-const recovery = location.hash.match(/^#recover=([1-3])\.([a-f0-9]{64})$/)
+const recovery = location.hash.match(/^#recover=([0-3])\.([a-f0-9]{64})$/)
 const url = (c) => location.origin + '/?game=' + c
 function toast(msg) {
   $('#toast').textContent = msg
@@ -226,18 +226,7 @@ function create(schedule) {
     schedule ? 'Schedule a game' : 'Play now',
     form(
       'create',
-      (schedule
-        ? ''
-        : /* HTML */ `
-            <label>
-              Play with
-              <select name="mode">
-                <option value="friends">Friends online</option>
-                <option value="practice">Computer players</option>
-              </select>
-            </label>
-          `) +
-        input('Game name', 'title', 'text', 'maxlength="24" value="Bonsai night"') +
+      input('Game name', 'title', 'text', 'maxlength="24" value="Bonsai night"') +
         nameInput() +
         /* HTML */ `
           <label>
@@ -255,10 +244,59 @@ function create(schedule) {
               'time',
               'datetime-local'
             )
-          : ''),
+          : '<div class="seat-picker"></div><p id="seat-note" aria-live="polite"></p>'),
       schedule ? 'Schedule and invite' : 'Create game'
     )
   )
+  if (schedule) return
+
+  const setup = $('dialog form')
+  const picker = $('.seat-picker')
+  const roles = () => [...picker.querySelectorAll('select')]
+  function updateSeats() {
+    const seats = roles().map((field) => field.value)
+    const watching = !seats.includes('you')
+    setup.elements.name.disabled = watching
+    setup.elements.name.parentElement.hidden = watching
+    const friends = seats.filter((role) => role === 'friend').length
+    const hostNote = watching
+      ? 'You’ll host and watch without playing.'
+      : 'To host without playing, change your seat to Friend or Bot.'
+    const startNote = friends
+      ? 'Friends fill open seats in order using your invite link.'
+      : 'The game starts immediately.'
+    $('#seat-note').textContent = hostNote + ' ' + startNote
+    setup.querySelector('button').textContent = friends ? 'Create and invite' : 'Start game'
+  }
+  function drawSeats() {
+    const previous = roles().map((field) => field.value)
+    const n = +setup.elements.n.value
+    picker.innerHTML = Array.from({ length: n }, (_, i) => {
+      const index = n === 2 ? i * 2 : i
+      return `<label>
+        <span style="color:${colors[index]}">● ${names[index]}</span>${n === 4 ? ' · Team ' + (i % 2 + 1) : ''}
+        <select name="seat">
+          <option value="friend">Friend</option>
+          <option value="bot">Bot</option>
+          <option value="you">You</option>
+        </select>
+      </label>`
+    }).join('')
+    roles().forEach((field, i) => {
+      field.value = previous[i] ?? (i === 0 ? 'you' : 'friend')
+    })
+    updateSeats()
+  }
+  picker.onchange = ({ target }) => {
+    if (target.value === 'you') {
+      for (const field of roles()) {
+        if (field !== target && field.value === 'you') field.value = 'friend'
+      }
+    }
+    updateSeats()
+  }
+  setup.elements.n.onchange = drawSeats
+  drawSeats()
 }
 
 function rules() {
@@ -552,7 +590,8 @@ function lobby() {
           </div>
         `
       ).join('')}
-      ${r.me < 0
+      ${r.host && r.me < 0 ? '<p>You’re hosting without playing.</p>' : ''}
+      ${r.me < 0 && !r.host
         ? r.count === r.n
           ? /* HTML */ `
               <p>
@@ -620,7 +659,7 @@ function table() {
     me = r.me,
     won = g.winner != null
   const playing = !won && !g.exchange && me === g.turn
-  const passing = !won && g.exchange && !g.passed[me]
+  const passing = me >= 0 && !won && g.exchange && !g.passed[me]
   const title = won
     ? (r.n === 4 ? 'Team ' + ((g.winner % 2) + 1) : esc(r.players[g.winner])) + ' wins!'
     : g.exchange
@@ -678,6 +717,7 @@ function table() {
             )
             .join('')}
         </div>
+        ${me < 0 ? '<small>Watching as host</small>' : ''}
         <h2>${title}</h2>
         <div class="hand">
           ${g.hand
@@ -704,7 +744,7 @@ function table() {
               ${button('discardAll', 'Discard all (' + g.hand.length + ')', '', 'outline')}
             `
           : ''}
-        ${!won && !g.hand.length
+        ${me >= 0 && !won && !g.hand.length
           ? '<p>You’re out of cards. You’ll rejoin on the next deal.</p>'
           : ''}
         ${playing && !g.canDiscardAll && !selected.length
@@ -791,17 +831,19 @@ document.addEventListener('submit', (e) => {
   e.preventDefault()
   run(async () => {
     const op = e.target.dataset.op,
-      data = Object.fromEntries(new FormData(e.target))
+      fields = new FormData(e.target),
+      data = Object.fromEntries(fields)
     if (op === 'code') {
       const c = data.code.trim().split('game=').at(-1).toLowerCase()
       await api('view', { code: c })
       location.href = url(c)
     } else if (op === 'create') {
       const r = await api(op, {
-        ...data,
+        title: data.title,
+        name: data.name,
         n: +data.n,
         time: data.time ? new Date(data.time).getTime() : null,
-        practice: data.mode === 'practice',
+        seats: data.time ? undefined : fields.getAll('seat'),
       })
       location.href = url(r.code)
     } else if (op === 'join') update(await api(op, data))

@@ -95,11 +95,12 @@ For the Docker Compose plugin use `docker compose` in place of `docker-compose`.
 
 ## Play
 
-- Sign in and choose **Play now** to host an immediate table or play with computer players.
+- Sign in and choose **Play now**. Pick two to four players and set each color to **You**, **Friend**, or **Bot**. Choosing **You** moves your seat to that color.
+- To host without playing, set every seat to **Friend** or **Bot**. You can invite friends, start the game, and watch the board without seeing private hands. With no friend seats, play starts immediately, even if every player is a bot.
 - To plan ahead, choose **Schedule a game**, sign in with your account, and choose a date and time in your browser's time zone. The invitation includes the host's time zone and the lobby displays each visitor's local time.
 - Use **Copy invite**, **Email invite** or the device share sheet where supported. The host sends the message through their own app. There is no mail server or automated reminder. Keep the invitation private since anyone with it can take an open seat.
 - Guests open the invitation link or choose **Join with code** and enter the game code, then provide a display name. Use separate browser profiles to test multiple players.
-- Seats are assigned in join order. With four players, seats 1 and 3 are partners, as are seats 2 and 4. The host starts once everyone has joined. The time is a meeting time and allows an early start.
+- Friends fill open seats in join order, skipping bots and the host’s seat. With four players, seats 1 and 3 are partners, as are seats 2 and 4. The host starts once everyone has joined. The time is a meeting time and allows an early start.
 - Select cards and confirm the exchange. On your turn select a playable card and choose a numbered pawn move. The preview updates the board before you confirm. For sevens, choose moves until all seven steps are allocated.
 
 ## Rejoin a game
@@ -129,7 +130,7 @@ node test/network.mjs http://127.0.0.1:31973
 kill "$server_pid"
 ```
 
-The network tests use the local invitation command and check registration, expiration, revocation, scheduling, guest seats, privacy, exchange, play and seat recovery.
+The network tests use the local invitation command and check registration, expiration, revocation, scheduling, mixed tables, spectator hosts, guest seats, privacy, exchange, play and seat recovery.
 
 ## License
 
