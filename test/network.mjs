@@ -50,13 +50,18 @@ if (server) {
   const { code } = await host('create', game)
   await host('logout')
   assert.equal((await host('login', user)).rooms[0].code, code)
-  await guests[0]('create', game, 400)
+  // Neither a new visitor nor a guest with a seat may host any type of game.
+  const instant = { title: 'Immediate game', n: 2, name: 'Guest' }
+  await guests[3]('create', instant, 401)
+  await guests[0]('create', game, 401)
+  await guests[0]('create', { ...instant, practice: true }, 401)
   for (const [i, guest] of guests.slice(0, 3).entries()) {
     await guest('join', { code, name: 'Player ' + i })
   }
   assert.equal((await guests[0]('home')).rooms[0].status, 'Waiting')
   assert.deepEqual((await guests[3]('home')).rooms, [])
-  await guests[0]('start', { code }, 400)
+  await guests[0]('create', { ...instant, code }, 401)
+  await guests[0]('start', { code }, 401)
   await host('start', { code })
   assert.equal((await guests[3]('view', { code })).game, undefined)
 
@@ -112,6 +117,8 @@ if (server) {
   await original('logout')
   assert.equal((await original('login', account)).rooms[0].code, other.code)
   await host('recovery', { code: other.code, seat: 1 }, 400)
+  await original('start', { code: other.code }, 400)
+  assert.equal((await host('start', { code: other.code })).status, 'Playing')
   // The admin page and every administrative operation require an active admin session.
   const adminEmail = randomUUID() + '@example.org'
   const adminUser = { ...user, email: adminEmail, name: 'Administrator' }
@@ -147,5 +154,8 @@ if (server) {
   await manager('adminEdit', { email: user.email, name: user.name, role: 'team_lead' })
   await host('adminList', {}, 403)
   await manager('adminEdit', { email: adminEmail, name: 'Admin', role: 'team_lead' }, 400)
+  const practice = await manager('create', { ...instant, name: 'Admin', practice: true })
+  assert.equal(practice.status, 'Playing')
+  assert.equal(practice.host, true)
   console.log('Network checks passed for', code)
 }

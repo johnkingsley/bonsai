@@ -132,12 +132,11 @@ function welcome() {
           ${icon('globe')} Online multiplayer
         </div>
         <div class="actions">
-          ${button('new', 'Play now', 'play')}${button(
-            'schedule',
-            'Schedule a game',
-            'calendar',
-            'outline'
-          )}
+          ${home.user
+            ? button('new', 'Play now', 'play') +
+              button('schedule', 'Schedule a game', 'calendar', 'outline')
+            : button('join', 'Join with code', 'join') +
+              button('login', 'Sign in to host', '', 'outline')}
         </div>
       </div>
       <img class="art" src="/tree.webp" alt="Bonsai tree with playing cards and two wooden pawns" />
@@ -145,23 +144,23 @@ function welcome() {
     <section class="games">
       <div class="heading">
         <h2>Your games</h2>
-        ${button('join', 'Join with code', 'join', 'plain')}
+        ${home.user ? button('join', 'Join with code', 'join', 'plain') : ''}
       </div>
       ${rows ||
       /* HTML */ `
         <div class="empty">
           <span>${icon('calendar')}</span>
           <div>
-            <strong>${home.user ? 'No games scheduled' : 'Keep track of your games'}</strong>
+            <strong>${home.user ? 'No games scheduled' : 'Have a game invitation?'}</strong>
             <small>
               ${home.user
                 ? 'Schedule a game and invite your friends.'
-                : 'Sign in to schedule games and see your upcoming matches.'}
+                : 'Open the link from your host or enter the game code. No account needed.'}
             </small>
           </div>
           ${home.user
             ? button('schedule', 'Schedule a game', '', 'outline')
-            : button('login', 'Sign in', '', 'outline')}
+            : ''}
         </div>
       `}
     </section>
@@ -222,7 +221,7 @@ function auth(register) {
 
 function create(schedule) {
   scheduling = schedule
-  if (schedule && !home.user) return auth(false)
+  if (!home.user) return auth(false)
   show(
     schedule ? 'Schedule a game' : 'Play now',
     form(
@@ -453,6 +452,10 @@ async function issueRecovery(seat) {
 function lobby() {
   const r = room
   if (r.game) return table()
+  if (r.host && !home.user) {
+    main.innerHTML = '<section class="panel"><a href="/">← Back to games</a><p>This guest lobby can no longer start. Sign in and create a new game.</p></section>'
+    return
+  }
   const { link, message } = invitation()
 
   main.innerHTML = /* HTML */ `

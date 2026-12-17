@@ -83,6 +83,8 @@ export function recordFailure(req, res, error) {
   if (error.status === 429) {
     res.setHeader('Retry-After', error.retry)
     securityEvent(req, res, 'rate_limited')
+  } else if (error.status === 401) {
+    securityEvent(req, res, 'hosting_denied')
   } else if (error.status === 403) {
     securityEvent(req, res, 'admin_denied')
   } else if (error.client && req.operation === 'login') {

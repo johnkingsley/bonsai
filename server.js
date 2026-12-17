@@ -386,8 +386,14 @@ async function api(b, req, res) {
     ].includes(op),
     'Unknown action.'
   )
+  const user = uid && query('SELECT name,role FROM users WHERE email=?').get(uid)
+
+  // A game invitation grants a seat only. Practice starts inside create(),
+  // so check both entry points before creating a room or dealing any cards.
+  if ((op === 'create' || op === 'start') && !user) {
+    throw Object.assign(Error('Sign in to host a game.'), { client: true, status: 401 })
+  }
   if (!uid) login(secret())
-  const user = query('SELECT name,role FROM users WHERE email=?').get(uid)
 
   // List games by seat membership so both guests and hosts can resume.
   if (['home', 'register', 'login'].includes(op)) {
@@ -400,11 +406,9 @@ async function api(b, req, res) {
     return { user, rooms }
   }
 
-  // An immediate room can have a guest host. Scheduling requires an account.
   if (op === 'create') {
     check([2, 3, 4].includes(b.n), 'Select 2–4 players.')
     if (b.time) {
-      check(user, 'Sign in to schedule a game.')
       check(
         Number.isSafeInteger(b.time) && b.time > Date.now() && b.time < 8.64e15,
         'Choose a future date and time.'
