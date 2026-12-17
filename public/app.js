@@ -311,14 +311,8 @@ function rules() {
 }
 
 // Seat colors and card labels. Keep the suit order consistent with the card IDs.
-// Gold needs a darker outline and number against its bright fill.
-const colors = [
-  { ink: '#b01038' },
-  { ink: '#245d9b' },
-  { ink: '#247450' },
-  { ink: '#765600', fill: '#ffcf24', number: '#382700' },
-]
-const names = ['Red', 'Blue', 'Green', 'Gold']
+const colors = ['#b01038', '#245d9b', '#247450', '#8223b7']
+const names = ['Red', 'Blue', 'Green', 'Purple']
 const side = (i) => (room.n === 2 ? i * 2 : i)
 const color = (i) => colors[side(i)]
 const pawn = (id) => names[side(id >> 2)] + ' ' + ((id % 4) + 1)
@@ -428,7 +422,7 @@ function board(p, step) {
     const xy = (x, y) => rotate([x, y], i),
       j = room.n === 2 ? i / 2 : i
     const active = Number.isInteger(j) && j < room.n,
-      { ink: c, fill = c, number = 'white' } = active ? color(j) : { ink: '#a59072' }
+      c = active ? color(j) : '#a59072'
     svg += dot(xy(290, 30), c, 9) + label(xy(290, 30), '★', c)
     if (!active) continue
 
@@ -443,7 +437,8 @@ function board(p, step) {
     const [nestX, nestY] = xy(365, 95)
     const nest = (k) => [nestX + (k % 2 ? 20 : -20), nestY + (k < 2 ? -20 : 20)]
     const lane = (k) => xy(230, 62 + 28 * k)
-    svg += label([nestX, nestY - 43], names[i] + (room.me === j ? ' · You' : ''), c, 13)
+    const name = names[i] + (room.me === j ? ' · You' : '')
+    svg += label([nestX, nestY - 43], name, c, 13)
     for (let k = 0; k < 4; k++) svg += dot(nest(k), c, 12) + dot(lane(k), c, 9)
     for (let k = 0; k < 4; k++) {
       const id = j * 4 + k
@@ -459,8 +454,8 @@ function board(p, step) {
       }
       svg +=
         dot(loc, c, 10) +
-        `<circle cx="${loc[0]}" cy="${loc[1]}" r="9.5" fill="${fill}"/>`
-      numbers += label(loc, k + 1, number, 12)
+        `<circle cx="${loc[0]}" cy="${loc[1]}" r="9.5" fill="${c}"/>`
+      numbers += label(loc, k + 1, 'white', 12)
     }
   }
   return svg + highlights + numbers + '</svg>'
@@ -550,7 +545,7 @@ function lobby() {
         { length: r.n },
         (_, i) => /* HTML */ `
           <div class="row">
-            <strong style="color:${color(i).ink}">
+            <strong style="color:${color(i)}">
               ● ${esc(r.players[i] || 'Open seat')}${i === r.me ? ' (you)' : ''}
             </strong>
             ${r.n === 4 ? 'Team ' + ((i % 2) + 1) : names[side(i)]}
@@ -675,7 +670,7 @@ function table() {
           ${r.players
             .map(
               (name, i) => /* HTML */ `
-                <div style="color:${color(i).ink}">
+                <div style="color:${color(i)}">
                   ${!g.exchange && g.turn === i ? '▶ ' : ''}${esc(name)}${me === i ? ' (you)' : ''}
                   · ${g.counts[i]}${g.exchange && g.passed[i] ? ' ✓' : ''}
                 </div>
