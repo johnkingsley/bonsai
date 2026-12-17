@@ -6,7 +6,24 @@
 <link rel="icon" href="/logo.svg"><link rel="stylesheet" href="/style.css">
 <script type="module" src="/app.js"></script>
 </head>
-<body><header><nav><a class="brand" href="/"><img src="/logo.svg" alt="">Bonsai</a><div id="nav"></div></nav></header>
+<body><header><nav><a class="brand" href="/" aria-label="Bonsai"><img src="/logo.svg" alt=""><span>Bonsai</span></a>
+<section id="voice" aria-label="Voice chat" hidden>
+  <button id="join-audio" aria-label="Join audio" title="Join audio with microphone muted">
+    <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 16v-4a9 9 0 0 1 18 0v4M3 14h4v7H5a2 2 0 0 1-2-2zM21 14h-4v7h2a2 2 0 0 0 2-2z"/></svg>
+  </button>
+  <button id="mic" aria-label="Microphone" hidden></button>
+  <button id="sound" aria-label="Sound" hidden></button>
+  <details id="listeners" hidden>
+    <summary aria-label="Audio participants" title="Audio participants">
+      <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><circle cx="9" cy="7" r="3.5"/><path d="M2 20v-1a7 6 0 0 1 14 0v1M16 4a3.5 3.5 0 0 1 0 7m2 3q4 1 4 6"/></svg>
+    </summary>
+    <span id="voice-status" role="status"></span>
+  </details>
+  <button id="leave-audio" aria-label="Leave audio" title="Leave audio" hidden>
+    <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M2 13q10-9 20 0v4l-5 1-1-5q-4-1.5-8 0l-1 5-5-1z"/></svg>
+  </button>
+</section>
+<div id="nav"></div></nav></header>
 <main></main>
 <dialog><button class="close" aria-label="Close" data-do="close">×</button><div id="content"></div></dialog>
 <div id="toast" role="status" hidden></div>

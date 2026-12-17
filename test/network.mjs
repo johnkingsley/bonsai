@@ -65,6 +65,22 @@ if (server) {
   await host('start', { code })
   assert.equal((await guests[3]('view', { code })).game, undefined)
 
+  // Voice signaling is private to current participants and independent of play.
+  const joinAudio = { code, join: true }
+  await guests[3]('voice', joinAudio, 400)
+  const caller = await host('voice', joinAudio)
+  const listener = await guests[0]('voice', joinAudio)
+  assert.equal(listener.peers[0].id, caller.id)
+  const signal = { to: listener.id, sdp: 'private offer', round: 'first' }
+  await host('voice', { code, id: caller.id, mic: true, signal })
+  const observer = await guests[1]('voice', joinAudio)
+  assert.ok(observer.peers.every((p) => !p.signal))
+  const incoming = await guests[0]('voice', { code, id: listener.id })
+  assert.equal(incoming.peers[0].signal.sdp, signal.sdp)
+  assert.equal(incoming.peers[0].mic, true)
+  await guests[1]('voice', { code, id: observer.id, leave: true })
+  assert.equal((await host('voice', { code, id: caller.id })).peers.length, 1)
+
   // Verify private hands and simultaneous exchanges before trying a move.
   const players = clients.slice(0, 4)
   const views = () => Promise.all(players.map((p) => p('view', { code })))
@@ -102,6 +118,9 @@ if (server) {
   await guests[1]('recover', { code, seat, key }, 400)
   assert.deepEqual(await original('view', { code }), before)
   const restored = await replacement('recover', { code, seat, key })
+  await original('voice', joinAudio, 400)
+  assert.deepEqual((await host('voice', { code, id: caller.id })).peers, [])
+  assert.equal((await replacement('voice', joinAudio)).peers[0].signal, undefined)
   assert.equal(restored.me, seat)
   assert.deepEqual(restored.game, before.game)
   assert.equal((await original('view', { code, rev: before.rev })).game, undefined)

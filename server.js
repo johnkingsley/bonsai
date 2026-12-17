@@ -129,6 +129,7 @@ for (const [name, type] of Object.entries({
   'index.html': 'text/html',
   'tree.webp': 'image/webp',
   'style.css': 'text/css',
+  'voice.js': 'text/javascript',
   'app.js': 'text/javascript',
   'logo.svg': 'image/svg+xml',
 })) {
@@ -296,6 +297,55 @@ function administration(uid, b) {
   return { me: uid, users: [...accounts.values()], invitations }
 }
 
+// Voice is ephemeral. Keep one connection per seat, separate from game revisions.
+// Each browser sees only descriptions addressed to its current connection.
+const calls = new Map()
+const iceServers = JSON.parse(process.env.ICE_SERVERS || '[{"urls":"stun:stun.l.google.com:19302"}]')
+
+function expireCalls() {
+  for (const [code, call] of calls) {
+    for (const [seat, peer] of call) {
+      if (peer.expires <= Date.now()) call.delete(seat)
+    }
+    if (!call.size) calls.delete(code)
+  }
+}
+setInterval(expireCalls, 5000).unref()
+
+function voice(r, me, b) {
+  const call = calls.get(r.code) || new Map()
+  let self = call.get(me)
+  if (b.join) {
+    self = { id: secret(), signals: new Map() }
+    call.set(me, self)
+    calls.set(r.code, call)
+  } else if (!self || self.id !== b.id) return { ended: true }
+  if (b.leave) {
+    call.delete(me)
+    return {}
+  }
+  self.expires = Date.now() + 20000
+  self.mic = b.mic === true
+  if (b.signal) {
+    const { to, sdp, round } = b.signal
+    check(typeof sdp === 'string' && typeof round === 'string' && round.length <= 64,
+      'Invalid audio description.')
+    for (const peer of call.values()) {
+      if (peer.id === to && peer !== self) peer.signals.set(me, { from: self.id, sdp, round })
+    }
+  }
+  const peers = []
+  for (const [seat, peer] of call) {
+    if (seat === me) continue
+    const signal = self.signals.get(seat)
+    peers.push({
+      seat, id: peer.id, mic: peer.mic,
+      signal: signal?.from === peer.id ? signal : undefined,
+    })
+  }
+  return { id: self.id, peers, iceServers: b.join ? iceServers : undefined }
+}
+
 // Resolve the session cookie before handling accounts, rooms or game actions.
 async function api(b, req, res) {
   let { token, uid } = sessionFor(req)
@@ -317,6 +367,12 @@ async function api(b, req, res) {
   const op = b.op
   req.operation = op
   throttle(req.clientIP, op, !uid)
+  if (op === 'voice') {
+    const room = getRoom(b.code)
+    const seat = room.players.findIndex((p) => p && p.uid === uid && !p.bot)
+    check(uid && (seat >= 0 || uid === room.host), 'Join the table to use voice chat.')
+    return voice(room, seat, b)
+  }
   if (typeof op === 'string' && op.startsWith('admin')) {
     const result = administration(uid, b)
     if (op !== 'adminList') securityEvent(req, res, 'admin_change')
@@ -488,6 +544,7 @@ async function api(b, req, res) {
         r.g?.winner == null,
       'Link expired or already used. Ask the host for a new link.'
     )
+    calls.get(r.code)?.delete(b.seat)
     player.uid = uid
     delete player.recovery
     securityEvent(req, res, 'recovery_success')

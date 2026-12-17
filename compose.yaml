@@ -6,7 +6,8 @@ services:
     volumes:
       - bonsai-data:/data
     environment:
-      SECURE_COOKIE: ${SECURE_COOKIE:-0}
+      - ICE_SERVERS
+      - SECURE_COOKIE=${SECURE_COOKIE:-0}
     restart: unless-stopped
 volumes:
   bonsai-data:

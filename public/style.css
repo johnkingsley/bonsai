@@ -927,3 +927,104 @@ main.admin {
     display: none;
   }
 }
+
+/* Voice controls stay in the header while the board redraws. */
+#voice:not([hidden]) {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  position: relative;
+}
+#voice [hidden] {
+  display: none;
+}
+#voice button,
+#voice summary {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  min-height: 34px;
+  padding: 0;
+  border-radius: 50%;
+  cursor: pointer;
+}
+#voice svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+#voice summary::-webkit-details-marker {
+  display: none;
+}
+#voice summary {
+  background: #e6ede5;
+}
+#voice summary:hover,
+#listeners[open] summary {
+  background: #d1e2d4;
+}
+#voice button[aria-pressed=false],
+#voice #leave-audio {
+  background: #faeae5;
+  border-color: transparent;
+  color: var(--red);
+}
+#voice-status {
+  position: absolute;
+  z-index: 5;
+  top: calc(100% + 8px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(240px, 60vw);
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: white;
+  box-shadow: 0 4px 16px #142f201a;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+#nav :is(.admin-link, [data-do=login], [data-do=logout]) svg {
+  display: none;
+}
+
+/* Collapse navigation labels only in rooms with audio controls. */
+@media (max-width: 760px) {
+  nav:has(#voice:not([hidden])) #nav {
+    gap: 4px;
+  }
+  nav:has(#voice:not([hidden])) #nav :is(span, i, [data-do=register]) {
+    display: none;
+  }
+  nav:has(#voice:not([hidden])) #nav :is(button, .admin-link) {
+    display: grid;
+    place-items: center;
+    min-height: 36px;
+    width: 36px;
+    padding: 0;
+    border: 0;
+  }
+  nav:has(#voice:not([hidden])) #nav :is(button, .admin-link) svg {
+    display: block;
+  }
+}
+@media (max-width: 480px) {
+  nav:has(#voice:not([hidden])) .brand span {
+    display: none;
+  }
+  nav:has(#voice:not([hidden])) .brand img {
+    display: block;
+  }
+  #voice:not([hidden]) {
+    gap: 2px;
+  }
+}
+@media (max-width: 340px) {
+  nav:has(#voice:not([hidden])) #nav {
+    gap: 0;
+  }
+}

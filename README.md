@@ -38,6 +38,14 @@ docker run -d --name bonsai --restart unless-stopped \
 
 Run a single instance with a persistent volume mounted at /data. Back up that volume with the container stopped. Compose keeps the named volume when you update the image. Removing the volume deletes accounts and games. The application stores email addresses, salted scrypt password hashes, session identifiers and match state. It has no password reset or email verification service. For a public deployment, configure request limits at the web proxy. The default configuration limits requests by immediate peer IP. The production Apache configuration passes a validated client IP through the trusted Docker gateway.
 
+## Voice chat
+
+Seated players and the host can select the headphones icon in the header to join audio with their microphone off. The microphone icon controls what others hear and releases the microphone when switched off. The speaker icon controls incoming audio. Select the people icon to see who’s connected or the red handset to leave audio without leaving the game. Joining from another tab takes over the same seat’s audio session.
+
+Use HTTPS or localhost for microphone access. Browsers exchange audio directly over WebRTC, which can reveal network addresses to other participants. Bonsai keeps connection details temporarily in server memory and does not record audio.
+
+By default clients use Google's STUN server for network discovery. Some networks require a TURN relay. To configure your own servers, export `ICE_SERVERS` as a JSON array before starting Node or Compose. For example, `export ICE_SERVERS='[{"urls":"stun:stun.example.org:3478"}]'`. Use `[]` for local-only discovery. TURN entries can include `username` and `credential`. Anyone who joins a call receives these values, so use scoped credentials and keep relay administration secrets private.
+
 ## Create the first admin
 
 With the service running, replace the email below with your own. Use the public HTTPS site URL instead of localhost for a remote server.

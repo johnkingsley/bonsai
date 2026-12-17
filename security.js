@@ -60,7 +60,7 @@ export function throttle(ip, op, newSession) {
   if (op === 'login' || op === 'register') limit(ip, 'accounts')
   else if (op === 'create') limit(ip, 'rooms')
   else if (['recover', 'join', 'recovery'].includes(op)) limit(ip, 'joins')
-  else if (op !== 'view' && op !== 'home') limit(ip, 'changes')
+  else if (op !== 'voice' && op !== 'view' && op !== 'home') limit(ip, 'changes')
   if (newSession) limit(ip, 'sessions')
 }
 

@@ -1,3 +1,5 @@
+import { setupVoice } from './voice.js'
+
 // Browser client. The startup code at the end loads the homepage or a room.
 // lobby() renders the waiting room and table() renders a game in progress.
 // The server supplies legal moves. This file previews them and sends the choice back.
@@ -5,6 +7,8 @@ const $ = (q) => document.querySelector(q)
 const main = $('main'),
   modal = $('dialog')
 const icons = {
+  admin: 'M12 2l8 3v6q0 7-8 11-8-4-8-11V5zM8 11l3 3 5-5',
+  logout: 'M11 4H4v16h7M9 12h12m-5-5 5 5-5 5',
   book: 'M12 6Q7 3 2 5v15q5-2 10 1 5-3 10-1V5q-5-2-10 1v15',
   calendar: 'M5 5h14q2 0 2 2v13H3V7q0-2 2-2M7 3v4m10-4v4M3 10h18M8 15h2m4 0h2',
   people:
@@ -69,9 +73,10 @@ function toast(msg) {
 }
 
 // All requests include the room code and the last revision seen by this browser.
-async function api(op, data = {}) {
+async function api(op, data = {}, signal) {
   const response = await fetch('/api', {
     method: 'POST',
+    signal,
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ op, code, rev: room?.rev, ...data }),
   })
@@ -89,7 +94,18 @@ function welcome() {
     (home.user
       ? button('logout', 'Sign out', '', 'outline')
       : button('login', 'Sign in', '', 'plain') + button('register', 'Use invitation'))
-  if (code) return
+  if (code) {
+    for (const item of document.querySelectorAll('#nav .admin-link, #nav button')) {
+      const action = item.dataset.do
+      if (action === 'register') continue
+      const label = item.textContent.trim()
+      item.title = label
+      item.setAttribute('aria-label', label)
+      const symbol = { rules: 'book', login: 'join', logout: 'logout' }[action] || 'admin'
+      item.innerHTML = icon(symbol) + '<span>' + label + '</span>'
+    }
+    return
+  }
 
   const rows = home.rooms
     .sort(
@@ -800,6 +816,7 @@ function table() {
 // Apply a new room revision. Keep selected exchange cards while others pass.
 function update(r) {
   if (r.same) return
+  setupVoice(r, api, toast)
   if (room?.game?.exchange && r.game?.exchange && !r.game.passed[r.me]) {
     room = r
     table()
