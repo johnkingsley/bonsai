@@ -452,6 +452,11 @@ h3 {
   filter: drop-shadow(0 0 1px white);
 }
 
+.board .move-arrow > path {
+  stroke-dasharray: 5 3;
+  filter: drop-shadow(0 0 0.8px white);
+}
+
 .controls h2 {
   font-size: 27px;
 }
