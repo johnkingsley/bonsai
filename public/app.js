@@ -376,11 +376,20 @@ function board(p, step) {
     for (let k = 1; k <= 3; k++) track.push(rotate([430, 170 + 20 * k], i))
   }
   // A start is an uncounted corner between two sides of the track.
-  function trackPath(from, to, steps, leavingStart) {
+  function trackPath(from, to, steps, leavingStart, side, lane) {
     const points = [from]
     const direction = Math.sign(steps)
     for (let left = Math.abs(steps) - 1; left >= 0; left--) {
-      const index = (to - left * direction + track.length) % track.length
+      let pos = to - left * direction
+      if (to >= track.length) {
+        // Home follows hole 17 of the preceding side, bypassing the start star.
+        if (pos >= track.length) {
+          points.push(lane(pos - track.length))
+          continue
+        }
+        pos += side * 17
+      }
+      const index = (pos + track.length) % track.length
       // A four can back out of a start but cannot cross one.
       if (direction > 0 && index % 17 === 0 && !(leavingStart && points.length === 1)) {
         points.push(rotate([290, 30], index / 17))
@@ -443,8 +452,8 @@ function board(p, step) {
       const loc = position(p[id])
       if (step && step.p[id] !== p[id]) {
         const to = step.p[id]
-        const path = id === step.id && step.steps && to >= 0 && to < track.length
-          ? trackPath(loc, to, step.steps, p[id] === -1)
+        const path = id === step.id && step.steps && to >= 0
+          ? trackPath(loc, to, step.steps, p[id] === -1, i, lane)
           : curvedArrow(loc, position(to))
         highlights += moveArrow(path, position(to), i, c)
       }
