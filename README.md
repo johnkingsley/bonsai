@@ -128,3 +128,7 @@ kill "$server_pid"
 ```
 
 The network tests use the local invitation command and check registration, expiration, revocation, scheduling, guest seats, privacy, exchange, play and seat recovery.
+
+## License
+
+Bonsai is licensed under the [MIT License](LICENSE).

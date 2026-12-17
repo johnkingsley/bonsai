@@ -5,7 +5,7 @@ This guide assumes a Debian or Ubuntu VPS with Apache 2.4, systemd, rootful Dock
 To package just the deployment files from your workstation, run this in the project root. Copy the archive to the VPS, then extract it into a root-owned /opt/bonsai directory.
 
 ```sh
-tar -czf /tmp/bonsai-release.tar.gz Dockerfile .dockerignore compose.yaml package.json server.js security.js game.js public deployment
+tar -czf /tmp/bonsai-release.tar.gz LICENSE Dockerfile .dockerignore compose.yaml package.json server.js security.js game.js public deployment
 ```
 
 Run the remaining commands in a root Bash shell on the VPS. Use a dedicated hostname and replace `bonsai.example.org` below. These examples use the same shell throughout.
@@ -13,7 +13,7 @@ Run the remaining commands in a root Bash shell on the VPS. Use a dedicated host
 ## 1. DNS and files
 
 1. In Linode DNS, create an A record for `bonsai` pointing to the VPS. Only add an AAAA record if the VPS serves IPv6. Allow inbound TCP 80 and 443 in both firewalls. Keep your existing SSH access and leave port 3000 closed to the Internet.
-2. Copy the project into `/opt/bonsai`. Include the Dockerfile, .dockerignore, compose.yaml, package.json, server.js, security.js, game.js, public and deployment directories. Keep it outside Apache's document roots. The root backup timer executes code here, so only trusted administrators should have write access. Do not transfer development secrets or a live database file.
+2. Copy the project into `/opt/bonsai`. Include LICENSE, Dockerfile, .dockerignore, compose.yaml, package.json, server.js, security.js, game.js, public and deployment directories. Keep it outside Apache's document roots. The root backup timer executes code here, so only trusted administrators should have write access. Do not transfer development secrets or a live database file.
 3. Confirm your hostname resolves to this VPS. If you already have a certificate, locate its full chain and private key and skip the certificate request below.
 
 ```sh
