@@ -518,16 +518,20 @@ function board(p, step) {
 // The invitation can be shared with the group. Recovery links belong to one seat.
 function invitation() {
   const link = url(room.code)
-  const message =
-    'Join me for ' +
-    room.name +
-    ' on ' +
-    new Date(room.time).toString() +
-    '. Open ' +
-    link +
-    ' or use game code ' +
-    room.code +
-    '. No account needed.'
+  const time = new Date(room.time).toLocaleString(undefined, {
+    weekday: 'short', month: 'short', day: 'numeric', year: 'numeric',
+    hour: 'numeric', minute: '2-digit', timeZoneName: 'short',
+  })
+  const message = [
+    `Join me for ${room.name}!`,
+    time,
+    '',
+    'Join the game here:',
+    link,
+    '',
+    `Or use game code ${room.code}`,
+    'No account needed.',
+  ].join('\r\n')
   return { link, message }
 }
 
