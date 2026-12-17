@@ -376,12 +376,13 @@ function board(p, step) {
     for (let k = 1; k <= 3; k++) track.push(rotate([430, 170 + 20 * k], i))
   }
   // A start is an uncounted corner between two sides of the track.
-  function forwardPath(from, startIndex, steps, side) {
-    const first = startIndex === -1 ? side * 17 : startIndex + 1
+  function trackPath(from, to, steps, leavingStart) {
     const points = [from]
-    for (let n = 1; n <= steps; n++) {
-      const index = (first + n - 1) % track.length
-      if (index % 17 === 0 && !(n === 1 && startIndex === -1)) {
+    const direction = Math.sign(steps)
+    for (let left = Math.abs(steps) - 1; left >= 0; left--) {
+      const index = (to - left * direction + track.length) % track.length
+      // A four can back out of a start but cannot cross one.
+      if (direction > 0 && index % 17 === 0 && !(leavingStart && points.length === 1)) {
         points.push(rotate([290, 30], index / 17))
       }
       points.push(track[index])
@@ -441,8 +442,8 @@ function board(p, step) {
       const loc = position(p[id])
       if (step && step.p[id] !== p[id]) {
         const to = step.p[id]
-        const path = id === step.id && step.steps > 0 && to < track.length
-          ? forwardPath(loc, p[id], step.steps, i)
+        const path = id === step.id && step.steps && to >= 0 && to < track.length
+          ? trackPath(loc, to, step.steps, p[id] === -1)
           : curvedArrow(loc, position(to))
         highlights += moveArrow(path, position(to), i, c)
       }
