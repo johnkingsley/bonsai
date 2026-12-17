@@ -2,27 +2,23 @@
 
 This guide assumes a Debian or Ubuntu VPS with Apache 2.4, systemd, rootful Docker, Docker Compose and an existing Fail2ban installation. Apache must be the first public server receiving the request. Keep Linode DNS. No Cloudflare account, tunnel or public port 3000 is required.
 
-To package just the deployment files from your workstation, run this in the project root. Copy the archive to the VPS, then extract it into a root-owned /opt/bonsai directory.
-
-```sh
-tar -czf /tmp/bonsai-release.tar.gz LICENSE Dockerfile .dockerignore compose.yaml package.json server.js security.js game.js public deployment
-```
-
-Run the remaining commands in a root Bash shell on the VPS. Use a dedicated hostname and replace `bonsai.example.org` below. These examples use the same shell throughout.
+Run the commands in a root Bash shell on the VPS. Use a dedicated hostname and replace `bonsai.example.org` below. These examples use the same shell throughout.
 
 ## 1. DNS and files
 
 1. In Linode DNS, create an A record for `bonsai` pointing to the VPS. Only add an AAAA record if the VPS serves IPv6. Allow inbound TCP 80 and 443 in both firewalls. Keep your existing SSH access and leave port 3000 closed to the Internet.
-2. Copy the project into `/opt/bonsai`. Include LICENSE, Dockerfile, .dockerignore, compose.yaml, package.json, server.js, security.js, game.js, public and deployment directories. Keep it outside Apache's document roots. The root backup timer executes code here, so only trusted administrators should have write access. Do not transfer development secrets or a live database file.
-3. Confirm your hostname resolves to this VPS. If you already have a certificate, locate its full chain and private key and skip the certificate request below.
+2. Clone [Bonsai from GitHub](https://github.com/johnkingsley/bonsai) into `/opt/bonsai` outside Apache’s document roots. Keep the checkout root-owned. Only trusted administrators should have write access to the checkout and repository because the backup timer runs scripts as root. For a private repository, configure read access on the VPS before cloning. Keep credentials out of the URL.
+3. If the directory already contains a deployment, use the [existing installation instructions](#7-update-an-existing-installation) instead of cloning over it.
+4. Confirm your hostname resolves to this VPS. If you already have a certificate, locate its full chain and private key and skip the certificate request below.
 
 ```sh
+apt-get install git curl python3 util-linux
+git clone --branch master https://github.com/johnkingsley/bonsai.git /opt/bonsai
 cd /opt/bonsai
 site=bonsai.example.org
 getent ahosts "$site"
 apache2ctl -S
 fail2ban-client status
-chmod +x deployment/compose deployment/backup.sh deployment/test-filter.sh
 ```
 
 ## 2. Run the production container
@@ -166,14 +162,50 @@ After a successful restore, run `deployment/compose up -d`, check your accounts 
 
 ## 7. Update an existing installation
 
-From /opt/bonsai after copying the new sources, back up the current database and build before interrupting play. Stop on any error.
+After pushing a release to GitHub’s `master` branch, run this on the VPS from any directory. Use the same account and Compose project settings as the initial deployment.
 
 ```sh
-deployment/backup.sh &&
-deployment/compose build --pull &&
-deployment/compose stop bonsai &&
-deployment/compose rm -f bonsai &&
-deployment/compose up -d
+sudo /opt/bonsai/deployment/update.sh
 ```
 
-Reapply any changed Apache, Fail2ban or timer files from the sections above. Never use `down -v` on a deployment whose game data you want to keep.
+The updater fetches `origin/master`, takes a verified backup of the running database, fast-forwards the checkout, and builds the production image with a fresh base image check. It then replaces only the Bonsai container and checks the local HTTP endpoint. There is a brief interruption. The named volume and local `.env` are preserved. Running it again at the same commit still rebuilds and restarts the service.
+
+The script stops if the checkout has local changes, is on another branch, or cannot fast-forward. Check `git status` to investigate. If the fetch, backup or build fails, the running container stays online. If startup fails, inspect `deployment/compose logs --tail=50 bonsai` and rerun the updater after fixing the issue. If the container is stopped, start it with `deployment/compose up -d --no-build bonsai` before retrying so the live backup can run.
+
+Review any deployment files listed at the end. Reapply changed Apache, Fail2ban and timer files using the sections above. Verify the public site with `curl -fsS https://bonsai.example.org/ -o /dev/null` using your actual hostname. Never use `down -v` on a deployment whose game data you want to keep.
+
+### First update of an older Git checkout
+
+If the checkout predates the updater, confirm it is clean and on `master`, then fetch the script once.
+
+```sh
+cd /opt/bonsai
+git status
+git pull --ff-only origin master
+deployment/update.sh
+```
+
+### Switch an existing non-Git installation to Git
+
+With the existing container running, take a backup and clone beside the old directory. Keep the final path and Compose project name the same so Docker finds the existing volume. Use unused paths for the new checkout and saved copy. Review any local changes and transfer only the settings you need before swapping directories.
+
+```sh
+(
+  set -eu
+  cd /opt
+  test ! -e bonsai-previous
+  test ! -e bonsai-new
+  bonsai/deployment/backup.sh
+  git clone --branch master https://github.com/johnkingsley/bonsai.git bonsai-new
+  test -x bonsai-new/deployment/update.sh
+  if [ -f bonsai/.env ]; then install -m 600 bonsai/.env bonsai-new/.env; fi
+  mv -T bonsai bonsai-previous
+  if ! mv -T bonsai-new bonsai; then
+    mv -T bonsai-previous bonsai
+    exit 1
+  fi
+  bonsai/deployment/update.sh
+)
+```
+
+Keep the previous directory private because it may contain configuration secrets.

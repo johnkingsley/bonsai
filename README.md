@@ -6,6 +6,8 @@ Bonsai is a browser game for two to four players. The server deals the cards, va
 
 For Apache, HTTPS, Fail2ban, per-player IP throttling, container limits and daily backups, follow the [production deployment guide](deployment/README.md). Run `deployment/compose` on the VPS to include the production settings. Keep port 3000 bound to localhost.
 
+For a fresh VPS checkout, clone `https://github.com/johnkingsley/bonsai.git` as described in the guide. To update an existing production installation after pushing to `master`, run `sudo /opt/bonsai/deployment/update.sh` on the VPS. It backs up the database, rebuilds the image and restarts Bonsai.
+
 ## Run with Docker
 
 From this directory, use the command that matches your Compose installation.
@@ -58,7 +60,7 @@ Sign in as an admin and select **Admin** in the navigation bar, or open `/admin`
 
 Existing accounts keep working after an upgrade and default to team lead. Guests can still join through an ordinary game link, and anyone can start an immediate game. Scheduling requires an account.
 
-For an existing installation using standalone Compose 1.29, rebuild and replace the service before using the new commands. Keep the named data volume. The server adds the invitations table automatically.
+For a local development installation using standalone Compose 1.29, rebuild and replace the service before using the new commands. Keep the named data volume. The server adds the invitations table automatically.
 
 ```sh
 docker-compose build
