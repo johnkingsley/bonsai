@@ -297,6 +297,18 @@ function administration(uid, b) {
   return { me: uid, users: [...accounts.values()], invitations }
 }
 
+// Chat is delivered by room polls without changing the revision of a move.
+const chats = new Map()
+setInterval(() => {
+  for (const [code, messages] of chats) {
+    if (messages.at(-1).expires <= Date.now()) chats.delete(code)
+  }
+}, 10000).unref()
+
+function recentChat(code, after) {
+  return (chats.get(code) || []).filter((m) => m.id > after && m.expires > Date.now())
+}
+
 // Voice is ephemeral. Keep one connection per seat, separate from game revisions.
 // Each browser sees only descriptions addressed to its current connection.
 const calls = new Map()
@@ -442,6 +454,7 @@ async function api(b, req, res) {
       'join',
       'start',
       'play',
+      'chat',
       'recovery',
       'recover',
     ].includes(op),
@@ -514,7 +527,23 @@ async function api(b, req, res) {
   // Operations on an existing room
   const r = getRoom(b.code)
   const me = r.players.findIndex((x) => x?.uid === uid)
-  if (op === 'view') return view(r, uid, b.rev)
+  const participant = me >= 0 || uid === r.host
+  if (op === 'view') {
+    const result = view(r, uid, b.rev)
+    if (participant && Number.isSafeInteger(b.after)) result.chat = recentChat(r.code, b.after)
+    return result
+  }
+  if (op === 'chat') {
+    check(participant, 'Join the table to chat.')
+    check(typeof b.text === 'string' && b.text.trim() && b.text.length <= 160,
+      'Enter a message up to 160 characters.')
+    const messages = recentChat(r.code, 0)
+    const id = Math.max(Date.now(), (messages.at(-1)?.id ?? 0) + 1)
+    const name = r.players[me]?.name ?? user?.name ?? 'Host'
+    messages.push({ id, seat: me, name, text: b.text.trim().replace(/\s+/g, ' '), expires: Date.now() + 10000 })
+    chats.set(r.code, messages.slice(-30))
+    return { chat: recentChat(r.code, b.after ?? 0) }
+  }
 
   // Only the host issues recovery links. Store the hash, then consume it when
   // the new browser confirms the transfer. The seat keeps its hand and pawns.

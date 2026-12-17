@@ -65,6 +65,20 @@ if (server) {
   await host('start', { code })
   assert.equal((await guests[3]('view', { code })).game, undefined)
 
+  // Chat uses the authenticated seat name and doesn't invalidate a pending move.
+  const post = { code, text: '  Nice move!  ', name: 'Impostor', seat: 3 }
+  await guests[3]('chat', post, 400)
+  await guests[0]('chat', { code, text: '  ' }, 400)
+  await guests[0]('chat', { code, text: 'x'.repeat(161) }, 400)
+  const { rev } = await host('view', { code })
+  const { chat } = await guests[0]('chat', post)
+  assert.equal(chat[0].name, 'Player 0')
+  assert.equal(chat[0].seat, 1)
+  assert.equal(chat[0].text, 'Nice move!')
+  assert.deepEqual(await host('view', { code, rev, after: 0 }), { same: true, chat })
+  assert.deepEqual((await host('view', { code, after: chat[0].id })).chat, [])
+  assert.equal((await guests[3]('view', { code, after: 0 })).chat, undefined)
+
   // Voice signaling is private to current participants and independent of play.
   const joinAudio = { code, join: true }
   await guests[3]('voice', joinAudio, 400)
@@ -124,6 +138,8 @@ if (server) {
   assert.equal(restored.me, seat)
   assert.deepEqual(restored.game, before.game)
   assert.equal((await original('view', { code, rev: before.rev })).game, undefined)
+  await original('chat', post, 400)
+  assert.equal((await original('view', { code, after: 0 })).chat, undefined)
   assert.deepEqual((await original('home')).rooms, [])
   assert.equal((await replacement('home')).rooms[0].code, code)
   await original('recover', { code, seat, key }, 400)
@@ -198,6 +214,10 @@ if (server) {
   })
   const match = { code: watch.code }
   assert.equal(watch.me, -1)
+  assert.deepEqual((await host('view', { ...match, after: 0 })).chat, [])
+  const welcome = await host('chat', { ...match, text: 'Welcome', seat: 0 })
+  assert.equal(welcome.chat[0].name, user.name)
+  assert.equal(welcome.chat[0].seat, -1)
   assert.equal(watch.count, 2)
   assert.ok((await host('home')).rooms.some((r) => r.code === watch.code))
   await host('join', { ...match, name: 'Host' }, 400)

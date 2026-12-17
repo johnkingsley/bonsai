@@ -38,6 +38,10 @@ docker run -d --name bonsai --restart unless-stopped \
 
 Run a single instance with a persistent volume mounted at /data. Back up that volume with the container stopped. Compose keeps the named volume when you update the image. Removing the volume deletes accounts and games. The application stores email addresses, salted scrypt password hashes, session identifiers and match state. It has no password reset or email verification service. For a public deployment, configure request limits at the web proxy. The default configuration limits requests by immediate peer IP. The production Apache configuration passes a validated client IP through the trusted Docker gateway.
 
+## Table chat
+
+In the lobby or during play, type up to 160 characters below the header and press Enter or tap the send icon. Each message shows the sender’s name on a bubble matching their board color. A host watching without a seat has a black bubble. Messages drift down the screen and fade after eight seconds. With reduced motion enabled, they fade in place. The server keeps recent messages in memory for delivery for ten seconds and saves no chat history.
+
 ## Voice chat
 
 Seated players and the host can select the headphones icon in the header to join audio with their microphone off. The microphone icon controls what others hear and releases the microphone when switched off. The speaker icon controls incoming audio. Select the people icon to see who’s connected or the red handset to leave audio without leaving the game. Joining from another tab takes over the same seat’s audio session.

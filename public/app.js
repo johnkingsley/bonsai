@@ -813,8 +813,62 @@ function table() {
   }
 }
 
+const chat = $('#chat')
+const messageInput = $('#chat input')
+const messages = $('#messages')
+let lastMessage = 0
+let lastLaunch = -Infinity
+
+// Keep the overlay independent of board redraws. Space messages by their
+// rendered height so a wrapped message has room behind the previous one.
+function displayChat(items) {
+  if (chat.hidden || !items?.length) return
+  messages.style.top = Math.max(0, chat.getBoundingClientRect().bottom + 6) + 'px'
+  for (const item of items) {
+    if (item.id <= lastMessage) continue
+    lastMessage = item.id
+    const bubble = document.createElement('div')
+    if (item.seat >= 0) bubble.style.setProperty('--seat-color', color(item.seat))
+    const author = document.createElement('strong')
+    author.textContent = item.name
+    bubble.append(author, '  ' + item.text)
+    messages.append(bubble)
+    const now = performance.now()
+    const gap = (bubble.offsetHeight + 10) * 8000 / Math.max(1, messages.clientHeight)
+    const delay = Math.max(0, lastLaunch + gap - now)
+    if (delay > 8000) {
+      bubble.remove()
+      continue
+    }
+    lastLaunch = now + delay
+    bubble.style.animationDelay = delay + 'ms'
+    bubble.onanimationend = () => bubble.remove()
+  }
+}
+
+chat.addEventListener('submit', async (event) => {
+  event.preventDefault()
+  event.stopPropagation()
+  const text = messageInput.value.trim()
+  if (!text) return
+  messageInput.value = ''
+  messageInput.focus()
+  try {
+    const result = await api('chat', { text, after: lastMessage })
+    displayChat(result.chat)
+  } catch (error) {
+    if (!messageInput.value) messageInput.value = text
+    toast(error.message)
+  }
+})
+
 // Apply a new room revision. Keep selected exchange cards while others pass.
 function update(r) {
+  if (!r.same) {
+    chat.hidden = r.me < 0 && !r.host
+    if (chat.hidden) messages.replaceChildren()
+  }
+  displayChat(r.chat)
   if (r.same) return
   setupVoice(r, api, toast)
   if (room?.game?.exchange && r.game?.exchange && !r.game.passed[r.me]) {
@@ -993,7 +1047,7 @@ async function poll() {
   if (!busy && !document.hidden) {
     const old = room
     try {
-      const r = await api('view')
+      const r = await api('view', { after: lastMessage })
       if (!busy && room === old) update(r)
     } catch (e) {
       toast('Reconnecting…')

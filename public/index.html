@@ -24,6 +24,15 @@
   </button>
 </section>
 <div id="nav"></div></nav></header>
+<form id="chat" hidden>
+  <input aria-label="Message the table" placeholder="Message the table…" maxlength="160" autocomplete="off" enterkeyhint="send" required>
+  <button aria-label="Send message" title="Send message">
+    <svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round">
+      <path d="M3 3l19 9-19 9 3-9zM6 12h16"/>
+    </svg>
+  </button>
+</form>
+<div id="messages" role="log" aria-label="Table chat"></div>
 <main></main>
 <dialog><button class="close" aria-label="Close" data-do="close">×</button><div id="content"></div></dialog>
 <div id="toast" role="status" hidden></div>

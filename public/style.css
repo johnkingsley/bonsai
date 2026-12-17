@@ -1000,7 +1000,7 @@ main.admin {
   nav:has(#voice:not([hidden])) #nav :is(span, i, [data-do=register]) {
     display: none;
   }
-  nav:has(#voice:not([hidden])) #nav :is(button, .admin-link) {
+  nav:has(#voice:not([hidden])) #nav :is(button:not([data-do=register]), .admin-link) {
     display: grid;
     place-items: center;
     min-height: 36px;
@@ -1026,5 +1026,72 @@ main.admin {
 @media (max-width: 340px) {
   nav:has(#voice:not([hidden])) #nav {
     gap: 0;
+  }
+}
+
+/* One-line room chat and a click-through stream above the game. */
+#chat:not([hidden]) {
+  display: flex;
+  width: min(92%, 560px);
+  margin: 10px auto 0;
+  position: relative;
+}
+#chat input {
+  margin: 0;
+  padding: 7px 44px 7px 13px;
+  height: 36px;
+  border-color: var(--line);
+}
+#chat button {
+  position: absolute;
+  right: 0;
+  margin: 0;
+  padding: 0;
+  width: 40px;
+  min-height: 36px;
+  color: var(--green);
+  background: transparent;
+  border: 0;
+}
+#messages {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 3;
+}
+#messages > div {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: min(92%, 520px);
+  padding: 7px 15px;
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--seat-color, black) 90%, transparent);
+  color: white;
+  font-size: 15px;
+  overflow-wrap: anywhere;
+  animation: chat-fall 8s linear both;
+}
+#messages strong {
+  margin-right: 5px;
+  unicode-bidi: isolate;
+}
+@keyframes chat-fall {
+  0% { top: 0; opacity: 0; }
+  4%, 82% { opacity: 1; }
+  100% { top: 100%; opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #messages > div {
+    position: relative;
+    margin-bottom: 6px;
+    animation-name: chat-fade;
+    animation-delay: 0s !important;
+  }
+  @keyframes chat-fade {
+    0%, 82% { opacity: 1; }
+    100% { opacity: 0; }
   }
 }
