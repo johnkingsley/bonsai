@@ -202,6 +202,45 @@ if (server) {
   await manager('adminEdit', { email: adminEmail, name: 'Admin', role: 'team_lead' }, 400)
   await manager('adminEdit', { email: user.email, name: 'Lead', role: 'unknown' }, 400)
   const listed = await manager('adminList')
+  assert.equal(listed.stats.active + listed.stats.inactive, listed.stats.playing)
+  assert.ok(listed.games.some(g => g.name === game.title && g.players > 0 && g.lastMove > 0))
+  assert.ok(listed.games.every(g => !('code' in g) && !('host' in g) && !('hands' in g)))
+  // Include bot games and instant rooms in totals, even when they don't
+  // appear in a user's schedule. An early start takes precedence over time.
+  const statsDb = new DatabaseSync(process.env.DATA_DIR + '/bonsai.db')
+  const fixtures = [
+    { scheduled: false },
+    { scheduled: true, time: Date.now() + 600000 },
+    { scheduled: true, time: Date.now() + 600000, g: { winner: null }, rev: 1,
+      viewers: [{ uid: adminEmail, name: 'Observer' }] },
+    { scheduled: false, g: { winner: 0 } },
+  ]
+  const ids = fixtures.map(() => randomUUID())
+  try {
+    fixtures.forEach((fixture, i) => {
+      const room = { code: ids[i], host: user.email, n: 2, time: Date.now(), name: 'Stats',
+        players: [{ uid: user.email }, { bot: true }], ...fixture }
+      statsDb.prepare('INSERT INTO rooms VALUES(?,?,?)').run(room.code, room.host, JSON.stringify(room))
+    })
+    const poll = { code: ids[2], rev: 1 }
+    await manager('view', poll)
+    const { stats, users } = await manager('adminList', { statsOnly: true })
+    assert.equal(users, undefined)
+    for (const key of ['playing', 'waiting', 'upcoming', 'finished', 'inactive', 'viewersOnline']) {
+      assert.equal(stats[key], listed.stats[key] + 1)
+    }
+    // The observer alone cannot activate a game. A poll from its seated host can.
+    await host('view', poll)
+    const live = await manager('adminList', { statsOnly: true })
+    assert.equal(live.stats.active, stats.active + 1)
+    assert.equal(live.stats.inactive, stats.inactive - 1)
+    assert.equal(live.stats.playing, stats.playing)
+    assert.equal(live.stats.playersOnline, stats.playersOnline)
+    assert.ok(live.games.some(g => g.name === 'Stats' && g.players === 1 && g.viewers === 1))
+  } finally {
+    for (const id of ids) statsDb.prepare('DELETE FROM rooms WHERE code=?').run(id)
+    statsDb.close()
+  }
   const lead = listed.users.find((u) => u.email === user.email)
   assert.equal(lead.role, 'team_lead')
   assert.equal(lead.games.length, 1)
@@ -317,7 +356,14 @@ if (server) {
   const full = await assign(ref.code, 1, 'bot')
   assert.equal(full.viewers.length, 5)
   assert.equal(full.status, 'Waiting')
+  const beforeBots = await manager('adminList', { statsOnly: true })
   const demo = await lock(ref.code)
+  const afterBots = await manager('adminList', { statsOnly: true })
+  assert.equal(afterBots.stats.playing, beforeBots.stats.playing + 1)
+  assert.equal(afterBots.stats.active, beforeBots.stats.active + 1)
+  assert.equal(afterBots.stats.inactive, beforeBots.stats.inactive)
+  assert.equal(afterBots.stats.playersOnline, beforeBots.stats.playersOnline)
+  assert.ok(afterBots.games.some(g => g.time === demo.time && g.active && g.botTurn && g.players === 0))
   const watched = await guests[0]('view', ref)
   assert.equal(watched.me, -1)
   assert.ok(watched.activeViewers.includes('Watcher 0 (you)'))

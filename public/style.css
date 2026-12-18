@@ -941,6 +941,79 @@ main.admin {
   margin: 0;
 }
 
+.game-overview {
+  margin-top: 24px;
+}
+
+.overview-heading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.overview-heading h2 {
+  font: bold 22px Georgia, serif;
+  letter-spacing: normal;
+  margin: 0;
+}
+
+#refresh {
+  margin-left: auto;
+  padding: 0;
+}
+
+#game-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin: 8px 0 0;
+}
+
+#game-stats div {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  background: #fffef9;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 14px 20px;
+}
+
+#game-stats div:first-child {
+  color: white;
+  background: var(--green);
+  border-color: var(--green);
+}
+
+#game-stats dt {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+#game-stats dd {
+  font: bold 36px Georgia, serif;
+  margin: 4px 0 0;
+  overflow-wrap: anywhere;
+}
+
+#activity {
+  margin: 14px 0 8px;
+  border-block: 1px solid var(--line);
+  padding: 12px 0;
+}
+
+#activity summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+#activity-list {
+  max-height: 350px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+
 .admin-tools {
   margin: 28px 0 22px;
   border-bottom: 1px solid var(--line);
@@ -1034,6 +1107,13 @@ main.admin {
 }
 
 @media (max-width: 680px) {
+  #game-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  #game-stats div {
+    padding: 12px;
+  }
   main.admin {
     padding: 28px 0;
   }

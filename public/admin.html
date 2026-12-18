@@ -20,6 +20,30 @@
         <h1>Administration</h1>
         <button id="invite" disabled>+ Invite user</button>
       </div>
+      <section class="game-overview" aria-labelledby="overview-title">
+        <div class="overview-heading">
+          <h2 id="overview-title">Game overview</h2>
+          <small id="game-total"></small>
+          <button id="refresh" class="plain">Refresh</button>
+        </div>
+        <dl id="game-stats">
+          <div><dt>In progress · Active</dt><dd id="active">—</dd></div>
+          <div><dt>In progress · Inactive</dt><dd id="inactive">—</dd></div>
+          <div><dt>Players online</dt><dd id="playersOnline">—</dd></div>
+          <div><dt>Viewers online</dt><dd id="viewersOnline">—</dd></div>
+          <div><dt>All in progress</dt><dd id="playing">—</dd></div>
+          <div><dt>Waiting to start</dt><dd id="waiting">—</dd></div>
+          <div><dt>Upcoming</dt><dd id="upcoming">—</dd></div>
+          <div><dt>Finished</dt><dd id="finished">—</dd></div>
+        </dl>
+        <small>A game is active during a bot turn or when a human player viewed the board in the past 15 seconds.
+          Online counts include only people in games in progress.</small>
+        <details id="activity">
+          <summary>Games in progress</summary>
+          <div id="activity-list"></div>
+        </details>
+        <small id="stats-update" role="status"></small>
+      </section>
       <div class="admin-tools">
         <div class="admin-tabs">
           <button class="plain" id="users" aria-pressed="true">Users</button>

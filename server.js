@@ -251,14 +251,16 @@ function summary({ code, name, time, n, players, g }) {
 
 // Visible tabs poll every 1.1 seconds. Keep presence separate from game revisions
 // so arrivals and departures never interrupt a move or require a database write.
-const watching = new Map()
+const presence = new Map()
+const playerWindow = 15000
+const viewerWindow = 10000
 setInterval(() => {
   const now = Date.now()
-  for (const [code, viewers] of watching) {
-    for (const [uid, expires] of viewers) {
-      if (expires <= now) viewers.delete(uid)
+  for (const [code, people] of presence) {
+    for (const [uid, seen] of people) {
+      if (seen <= now - playerWindow) people.delete(uid)
     }
-    if (!viewers.size) watching.delete(code)
+    if (!people.size) presence.delete(code)
   }
 }, 10000).unref()
 
@@ -268,14 +270,14 @@ function view(r, uid, rev) {
   const me = r.players.findIndex((x) => x?.uid === uid)
   const viewer = r.viewers.findIndex((p) => p.uid === uid)
   const now = Date.now()
-  if (viewer >= 0) {
-    if (!watching.has(r.code)) watching.set(r.code, new Map())
-    watching.get(r.code).set(uid, now + 10000)
+  if (viewer >= 0 || (me >= 0 && r.g && r.g.winner == null)) {
+    if (!presence.has(r.code)) presence.set(r.code, new Map())
+    presence.get(r.code).set(uid, now)
   }
   const result = {}
   if (r.g && r.g.winner == null && (uid === r.host || viewer >= 0)) {
-    const seen = watching.get(r.code)
-    result.activeViewers = r.viewers.filter((p) => seen?.get(p.uid) > now)
+    const seen = presence.get(r.code)
+    result.activeViewers = r.viewers.filter((p) => seen?.get(p.uid) > now - viewerWindow)
       .map((p) => p.name + (p.uid === uid ? ' (you)' : ''))
   }
   if (rev === r.rev) return { same: true, ...result }
@@ -336,6 +338,7 @@ function queue(r) {
     const current = getRoom(r.code)
     if (!bots(current)) return
     bot(current.g, current.g.turn)
+    current.lastMove = Date.now()
     queue(current)
     save(current)
   }, 1100 + playback)
@@ -387,13 +390,38 @@ function administration(uid, b) {
     return { lostAccess: email === uid && b.role !== 'admin' }
   }
   check(b.op === 'adminList', 'Unknown admin action.')
-  const users = query('SELECT email,name,role FROM users ORDER BY name COLLATE NOCASE,email').all()
+  const users = b.statsOnly ? [] : query('SELECT email,name,role FROM users ORDER BY name COLLATE NOCASE,email').all()
   const accounts = new Map(users.map((user) => [user.email, { ...user, games: [] }]))
+  const stats = { playing: 0, active: 0, inactive: 0, waiting: 0, upcoming: 0, finished: 0 }
+  const games = []
+  const playersOnline = new Set()
+  const viewersOnline = new Set()
+  const now = Date.now()
   // Project only schedule details. Never return seat credentials, room codes or cards.
   for (const { state } of query('SELECT state FROM rooms').iterate()) {
     const room = JSON.parse(state)
-    if (room.scheduled === false || (room.scheduled == null && room.players.some((p) => p?.bot))) continue
     const { name, time, status, count, n } = summary(room)
+    // Count each game once, including instant games and tables with bots.
+    if (status === 'Playing') {
+      const seen = presence.get(room.code)
+      const players = room.players.filter(p => p && !p.bot && seen?.get(p.uid) > now - playerWindow)
+      const viewers = (room.viewers ?? []).filter(p => seen?.get(p.uid) > now - viewerWindow)
+      for (const p of players) playersOnline.add(p.uid)
+      for (const p of viewers) viewersOnline.add(p.uid)
+      stats.playing++
+      const botTurn = pending.has(room.code)
+      const active = players.length > 0 || botTurn
+      if (active) stats.active++
+      else stats.inactive++
+      games.push({
+        name, time, active, botTurn,
+        players: players.length, viewers: viewers.length, lastMove: room.lastMove ?? null,
+      })
+    } else if (status === 'Finished') stats.finished++
+    else if (room.scheduled !== false && time > now) stats.upcoming++
+    else stats.waiting++
+
+    if (b.statsOnly || room.scheduled === false || (room.scheduled == null && room.players.some((p) => p?.bot))) continue
     for (const player of [...room.players, ...(room.viewers ?? [])]) {
       if (!player) continue
       accounts.get(player.uid)?.games.push({
@@ -407,10 +435,13 @@ function administration(uid, b) {
       })
     }
   }
+  stats.playersOnline = playersOnline.size
+  stats.viewersOnline = viewersOnline.size
+  if (b.statsOnly) return { stats, games }
   const invitations = query(
     'SELECT email,role,expires FROM registration_invites WHERE expires>? ORDER BY expires'
   ).all(Date.now())
-  return { me: uid, users: [...accounts.values()], invitations }
+  return { me: uid, users: [...accounts.values()], invitations, stats, games }
 }
 
 // Chat is delivered by room polls without changing the revision of a move.
@@ -723,7 +754,9 @@ async function api(b, req, res) {
       'Table changed. Try again.'
     )
     try {
+      const exchanging = r.g.exchange
       act(r.g, me, b)
+      if (!exchanging) r.lastMove = Date.now()
     } catch {
       check(false, 'Invalid move. Please try again.')
     }

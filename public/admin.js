@@ -101,8 +101,36 @@ function render() {
     )
 }
 
+function overview({ stats, games }) {
+  for (const [id, count] of Object.entries(stats)) {
+    $('#' + id).textContent = count.toLocaleString()
+  }
+  const total = stats.playing + stats.waiting + stats.upcoming + stats.finished
+  $('#game-total').textContent = total.toLocaleString() + ' total'
+  $('#stats-update').textContent = 'Updated ' + new Date().toLocaleTimeString() + ' · Refreshes every 10 seconds'
+  const list = $('#activity-list')
+  list.replaceChildren()
+  if (!games.length) list.append(element('small', 'No games in progress.'))
+  games.sort((a, b) => Number(b.active) - Number(a.active) || b.lastMove - a.lastMove)
+  for (const game of games) {
+    const row = element('div', null, 'scheduled-game')
+    const players = game.players + (game.players === 1 ? ' player online' : ' players online')
+    const viewers = game.viewers + (game.viewers === 1 ? ' viewer' : ' viewers')
+    const details = element('div')
+    details.append(
+      element('strong', game.name),
+      element('small', when(game.time) + ' · ' + players + ' · ' + viewers),
+      element('small', game.lastMove ? 'Last move ' + when(game.lastMove) : 'No recorded move')
+    )
+    const status = game.botTurn ? 'Active · Bot turn' : game.active ? 'Active' : 'Inactive'
+    row.append(details, element('span', status, game.active ? 'role admin' : 'role'))
+    list.append(row)
+  }
+}
+
 async function refresh(message = '') {
   directory = await api('adminList')
+  overview(directory)
   render()
   $('#notice').textContent = message
   $('#invite').disabled = false
@@ -234,6 +262,17 @@ function revoke(user) {
 
 $('.close').onclick = () => dialog.close()
 dialog.onclose = () => $('#fields').replaceChildren()
+$('#refresh').onclick = async () => {
+  const control = $('#refresh')
+  control.disabled = true
+  try {
+    await refresh('Overview and directory updated.')
+  } catch (error) {
+    $('#notice').textContent = error.message
+  } finally {
+    control.disabled = false
+  }
+}
 $('#invite').onclick = invite
 $('#search').oninput = () => {
   if (directory) render()
@@ -245,6 +284,22 @@ for (const id of ['users', 'invitations']) {
     if (directory) render()
   }
 }
+// Update just the overview so the directory keeps focus and open dialogs stay intact.
+let polling = false
+setInterval(async () => {
+  if (document.hidden || polling || !directory) return
+  polling = true
+  const previous = directory
+  try {
+    const result = await api('adminList', { statsOnly: true })
+    if (directory === previous) overview(result)
+  } catch {
+    if (directory === previous) $('#stats-update').textContent = 'Update failed. Retrying in 10 seconds.'
+  } finally {
+    polling = false
+  }
+}, 10000)
+
 // Refresh membership after returning to the tab, including after a role change.
 function load() {
   refresh().catch((error) => ($('#notice').textContent = error.message))
