@@ -755,13 +755,13 @@ function table() {
             .join('')}
         </div>
         ${passing
-          ? `<button data-do="pass" ${selected.length === g.exchange ? '' : 'disabled'}>Pass cards</button>`
+          ? `<button class="confirm-play" data-do="pass" ${selected.length === g.exchange ? '' : 'disabled'}>Pass cards</button>`
           : ''}
         ${g.canDiscardAll
           ? /* HTML */ `
               <p>No moves available. If you discard all, you’ll sit out until the next deal.</p>
               <div class="actions discard-options">
-                ${button('discardAll', 'Discard all (' + g.hand.length + ')', '', 'outline')}
+                ${button('discardAll', 'Discard all (' + g.hand.length + ')', '', 'outline confirm-play')}
                 <span>or choose a card to discard.</span>
               </div>
             `
@@ -782,7 +782,9 @@ function table() {
               .join('') +
             '</div>'
           : ''}
-        ${ready ? button('commit', (at ? 'Play ' : 'Discard ') + cardName(selected[0])) : ''}
+        ${ready
+          ? button('commit', (at ? 'Play ' : 'Discard ') + cardName(selected[0]), '', 'confirm-play')
+          : ''}
         ${at ? button('undo', 'Undo', '', 'plain') : ''}
         ${won ? '<a class="btn" href="/">Back to games</a>' : ''}
         <h3>Recent plays</h3>

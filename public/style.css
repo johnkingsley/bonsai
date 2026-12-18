@@ -5,6 +5,7 @@
 
 :root {
   --green: #174833;
+  --turn-yellow: #ffda63;
   --ink: #163c2d;
   --line: #dcded1;
   --red: #b63d28;
@@ -487,13 +488,27 @@ h3 {
   height: 12px;
   margin: 0 11px 3px 0;
   border-radius: 50%;
-  background: #ffda63;
+  background: var(--turn-yellow);
   box-shadow: 0 0 0 4px #ffda6333;
 }
 
+.confirm-play:enabled {
+  box-shadow: 0 0 0 2px var(--turn-yellow);
+}
+
 @media (prefers-reduced-motion: no-preference) {
+  .confirm-play:enabled {
+    animation: play-pulse 1.6s ease-in-out infinite;
+  }
+
   .turn-highlight::before {
     animation: turn-pulse 1.6s ease-in-out infinite;
+  }
+}
+
+@keyframes play-pulse {
+  50% {
+    box-shadow: 0 0 0 4px var(--turn-yellow), 0 0 0 8px #ffda6355;
   }
 }
 
