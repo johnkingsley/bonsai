@@ -409,21 +409,35 @@ function moveArrow(path, [tx, ty], side, ink) {
 
 // Draw a 460 × 460 SVG. Define the top side once and rotate its coordinates
 // for the other sides. Track indices match the positions in game.js.
-function board(p, step) {
-  const rotate = ([x, y], s, span = 460) =>
-    [
-      [x, y],
-      [span - y, x],
-      [span - x, span - y],
-      [y, span - x],
-    ][s]
-  const track = []
-  for (let i = 0; i < 4; i++) {
-    for (let k = 1; k <= 7; k++) track.push(rotate([290, 30 + k * 20], i))
-    // Holes 14–17 end on the home lane's centerline at 230.
-    for (let k = 0; k < 7; k++) track.push(rotate([310 + 20 * k, 170], i))
-    for (let k = 1; k <= 3; k++) track.push(rotate([430, 170 + 20 * k], i))
-  }
+const rotate = ([x, y], s, span = 460) =>
+  [
+    [x, y],
+    [span - y, x],
+    [span - x, span - y],
+    [y, span - x],
+  ][s]
+const track = []
+for (let i = 0; i < 4; i++) {
+  for (let k = 1; k <= 7; k++) track.push(rotate([290, 30 + k * 20], i))
+  // Holes 14–17 end on the home lane's centerline at 230.
+  for (let k = 0; k < 7; k++) track.push(rotate([310 + 20 * k, 170], i))
+  for (let k = 1; k <= 3; k++) track.push(rotate([430, 170 + 20 * k], i))
+}
+
+function nestPoint(side, k) {
+  const [x, y] = rotate([365, 95], side)
+  return [x + (k % 2 ? 20 : -20), y + (k < 2 ? -20 : 20)]
+}
+
+function pawnPoint(id, pos) {
+  const i = side(id >> 2)
+  if (pos === -2) return nestPoint(i, id % 4)
+  if (pos === -1) return rotate([290, 30], i)
+  if (pos >= 68) return rotate([230, 62 + 28 * (pos - 68)], i)
+  return track[pos]
+}
+
+function board(p, preview, last = room.game.history[0]) {
   // A start is an uncounted corner between two sides of the track.
   function trackPath(from, to, steps, leavingStart, side, lane) {
     const points = [from]
@@ -452,7 +466,7 @@ function board(p, step) {
   const dot = ([x, y], c = '#967c58', r = 6) =>
     `<circle cx="${x}" cy="${y}" r="${r}" stroke="${c}" fill="${c}" fill-opacity=".18"/>`
   let highlights = ''
-  let pawnLabels = ''
+  let pieces = ''
   const label = ([x, y], txt, c, size = 11) =>
     `<text x="${x}" y="${y + size * 0.33}" text-anchor="middle" fill="${c}" font-size="${size}" font-weight="bold">${esc(txt)}</text>`
   // Rotate the offsets with each side while keeping the numbers upright.
@@ -464,7 +478,6 @@ function board(p, step) {
   })
 
   // The center shows the most recent card played or discarded.
-  const last = room.game.history[0]
   svg +=
     '<image href="/logo.svg" x="209" y="190" width="42" height="42"/>' +
     label(
@@ -481,7 +494,7 @@ function board(p, step) {
     svg += dot(xy(290, 30), c, 9) + label(xy(290, 30), '★', c)
     if (!active) continue
 
-    if (step) {
+    if (preview.length) {
       svg += `<defs><marker id="arrow-${i}" markerUnits="userSpaceOnUse" orient="auto"
         markerWidth="9" markerHeight="9" refX="9" refY="4.5">
         <path d="M0 0 L9 4.5 L0 9 Z" fill="${c}"/>
@@ -490,30 +503,101 @@ function board(p, step) {
 
     // Rotate the nest center, keeping slots A–D in reading order on every side.
     const [nestX, nestY] = xy(365, 95)
-    const nest = (k) => [nestX + (k % 2 ? 20 : -20), nestY + (k < 2 ? -20 : 20)]
+    const nest = (k) => nestPoint(i, k)
     const lane = (k) => xy(230, 62 + 28 * k)
     const name = names[i] + (room.me === j ? ' · You' : '')
     svg += label([nestX, nestY - 43], name, c, 13)
     for (let k = 0; k < 4; k++) svg += dot(nest(k), c, 12) + dot(lane(k), c, 9)
     for (let k = 0; k < 4; k++) {
       const id = j * 4 + k
-      const position = (pos) =>
-        pos === -2 ? nest(k) : pos === -1 ? xy(290, 30) : pos >= 68 ? lane(pos - 68) : track[pos]
+      const position = (pos) => pawnPoint(id, pos)
       const loc = position(p[id])
-      if (step && step.p[id] !== p[id]) {
+      // Chain the arrows for split sevens without changing the pawn's location.
+      let from = p[id]
+      for (const step of preview) {
         const to = step.p[id]
+        if (from === to) continue
         const path = id === step.id && step.steps && to >= 0
-          ? trackPath(loc, to, step.steps, p[id] === -1, i, lane)
-          : curvedArrow(loc, position(to))
+          ? trackPath(position(from), to, step.steps, from === -1, i, lane)
+          : curvedArrow(position(from), position(to))
         highlights += moveArrow(path, position(to), i, c)
+        from = to
       }
-      svg +=
-        dot(loc, c, 10) +
-        `<circle cx="${loc[0]}" cy="${loc[1]}" r="9.5" fill="${c}"/>`
-      pawnLabels += label(loc, pawnLetter(id), 'white', 12)
+      pieces += `<g data-pawn="${id}" transform="translate(${loc})">
+        ${dot([0, 0], c, 10)}<circle r="9.5" fill="${c}"/>
+        ${label([0, 0], pawnLetter(id), 'white', 12)}
+      </g>`
     }
   }
-  return svg + highlights + pawnLabels + '</svg>'
+  return svg + pieces + highlights + '</svg>'
+}
+
+// Move the whole labeled pawn above the other pieces. The shadow stays on
+// the board while the disc rises, grows slightly and settles into its hole.
+function flight(svg, id, from, to, duration, swap = false, delay = 0) {
+  const piece = svg.querySelector(`[data-pawn="${id}"]`)
+  svg.append(piece)
+  const [x, y] = pawnPoint(id, from)
+  const [endX, endY] = pawnPoint(id, to)
+  const dx = endX - x
+  const dy = endY - y
+  const distance = Math.hypot(dx, dy)
+  // Reversing direction reverses the normal, so a swap follows two arcs.
+  const bend = swap ? Math.min(65, 16 + distance * 0.16) : dx === 0 ? 5 : 0
+  const height = swap ? 16 : distance > 45 ? 20 : 9
+  const clamp = (v) => Math.max(15, Math.min(445, v))
+  const frames = Array.from({ length: 33 }, (_, i) => {
+    // Hold the landing for the last part of each hop.
+    const t = Math.min(1, i / (swap ? 32 : 27))
+    const lift = 4 * t * (1 - t)
+    const u = t * t * (3 - 2 * t)
+    const px = clamp(x + dx * u - dy / distance * bend * lift)
+    const py = clamp(y + dy * u + dx / distance * bend * lift - height * lift)
+    return {
+      transform: `translate(${px}px, ${py}px) scale(${1 + lift * 0.23})`,
+      filter: `drop-shadow(0px ${lift * height}px ${lift * 2}px rgba(35, 24, 10, ${lift * 0.32}))`,
+    }
+  })
+  piece.setAttribute('transform', `translate(${endX} ${endY})`)
+  return piece.animate(frames, { duration, delay, fill: 'backwards' }).finished
+}
+
+async function replayMoves(view, plays, pawns) {
+  try {
+    for (const play of plays) {
+      table({ play, pawns })
+      const svg = $('.board')
+      // On phones, confirming below the hand can leave the board off screen.
+      if (play.i === view.me && svg.clientHeight <= innerHeight) {
+        svg.scrollIntoView({ block: 'nearest' })
+      }
+      for (const { id, to, hit, swap, duration } of play.motion) {
+        if (document.hidden || room !== view || reducedMotion.matches) return
+        const from = pawns[id]
+        const travel = hit == null ? duration : duration * 0.58
+        const flights = [flight(svg, id, from, to, travel, swap != null)]
+        pawns[id] = to
+        if (swap != null) {
+          flights.push(flight(svg, swap, to, from, duration, true))
+          pawns[swap] = from
+        }
+        if (hit != null) {
+          const delay = duration / 3
+          flights.push(flight(svg, hit, to, -2, duration - delay, false, delay))
+          pawns[hit] = -2
+        }
+        await Promise.all(flights)
+      }
+      if (room !== view) return
+    }
+  } finally {
+    if (room === view) {
+      const next = playback.pending
+      playback = null
+      if (next) update(next)
+      else table()
+    }
+  }
 }
 
 // The invitation can be shared with the group. Recovery links belong to one seat.
@@ -674,13 +758,13 @@ function paths() {
 }
 
 // Render the board, hand and controls for the current phase of play.
-function table() {
+function table(replay) {
   const r = room,
     g = r.game,
     me = r.me,
     won = g.winner != null
-  const playing = !won && !g.exchange && me === g.turn
-  const passing = me >= 0 && !won && g.exchange && !g.passed[me]
+  const playing = !replay && !won && !g.exchange && me === g.turn
+  const passing = !replay && me >= 0 && !won && g.exchange && !g.passed[me]
   const prompt = playing ? 'Your turn' : passing ? 'Pass cards' : ''
   document.title = prompt ? prompt + ' · Bonsai' : 'Bonsai · Online card game'
   const title = won
@@ -711,13 +795,13 @@ function table() {
   const next = [...choices.values()]
   const ready = playing && opts.length && at === steps.length
 
-  // Preview the last selected step locally. Undo simply shortens the prefix.
-  const preview = at ? steps[at - 1].p : g.pawns
+  // Keep selected arrows pinned until Play, Undo or a card change.
+  const preview = steps.slice(0, at)
 
   main.innerHTML = /* HTML */ `
     <div class="table">
       <div>
-        ${board(preview)}
+        ${board(replay?.pawns ?? g.pawns, preview, replay?.play)}
         <div class="card-rules">
           <div>King (13), Ace (1), or Joker (0) = get out or move</div>
           <div>Jack = 11 or switch</div>
@@ -733,7 +817,7 @@ function table() {
             .map(
               (name, i) => /* HTML */ `
                 <div style="color:${color(i)}">
-                  ${!g.exchange && g.turn === i ? '▶ ' : ''}${esc(name)}${me === i ? ' (you)' : ''}
+                  ${!replay && !g.exchange && g.turn === i ? '▶ ' : ''}${esc(name)}${me === i ? ' (you)' : ''}
                   · ${g.counts[i]}${g.exchange && g.passed[i] ? ' ✓' : ''}
                 </div>
               `
@@ -741,7 +825,9 @@ function table() {
             .join('')}
         </div>
         ${me < 0 ? '<small>Watching as host</small>' : ''}
-        <h2 class="${prompt ? 'turn-highlight' : ''}">${title}</h2>
+        <h2 class="${prompt ? 'turn-highlight' : ''}">${replay
+          ? esc(r.players[replay.play.i]) + ' · ' + cardName(replay.play.card)
+          : title}</h2>
         <div class="hand">
           ${g.hand
             .map(
@@ -758,7 +844,7 @@ function table() {
         ${passing
           ? `<button class="confirm-play" data-do="pass" ${selected.length === g.exchange ? '' : 'disabled'}>Pass cards</button>`
           : ''}
-        ${g.canDiscardAll
+        ${!replay && g.canDiscardAll
           ? /* HTML */ `
               <p>No moves available. If you discard all, you’ll sit out until the next deal.</p>
               <div class="actions discard-options">
@@ -787,7 +873,7 @@ function table() {
           ? button('commit', (at ? 'Play ' : 'Discard ') + cardName(selected[0]), '', 'confirm-play')
           : ''}
         ${at ? button('undo', 'Undo', '', 'plain') : ''}
-        ${won ? '<a class="btn" href="/">Back to games</a>' : ''}
+        ${!replay && won ? '<a class="btn" href="/">Back to games</a>' : ''}
         <h3>Recent plays</h3>
         ${g.history
           .slice(0, 4)
@@ -809,7 +895,7 @@ function table() {
 
   // Only redraw the board so the move buttons keep their focus and position.
   const show = (step) => {
-    $('.board').outerHTML = board(preview, step)
+    $('.board').outerHTML = board(g.pawns, step ? [...preview, step] : preview)
   }
   for (const [i, move] of main.querySelectorAll('.choices button').entries()) {
     const { step } = next[i]
@@ -871,6 +957,9 @@ chat.addEventListener('submit', async (event) => {
   }
 })
 
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
+let playback = null
+
 // Apply a new room revision. Keep selected exchange cards while others pass.
 function update(r) {
   if (!r.same) {
@@ -881,7 +970,18 @@ function update(r) {
   displayChat(r.chat)
   if (r.same) return
   setupVoice(r, api, toast)
-  if (room?.game?.exchange && r.game?.exchange && !r.game.passed[r.me]) {
+  // Keep polling chat and the room while a play runs. Only the latest view
+  // is needed because its history contains the intervening moves.
+  if (playback && r.game) {
+    playback.pending = r
+    return
+  }
+  playback = null
+  const previous = room?.game
+  if (
+    previous?.exchange && r.game?.exchange &&
+    previous.round === r.game.round && !r.game.passed[r.me]
+  ) {
     room = r
     table()
     return
@@ -890,6 +990,19 @@ function update(r) {
   room = r
   selected = []
   prefix = []
+  // Skip initial loads and gaps longer than the retained history. Always
+  // start from the last confirmed positions, never the local card preview.
+  if (previous && r.game && !reducedMotion.matches && !document.hidden && Element.prototype.animate) {
+    const count = r.game.playCount - (previous.playCount ?? 0)
+    if (count > 0 && count <= r.game.history.length) {
+      const plays = r.game.history.slice(0, count).reverse().filter((play) => play.motion?.length)
+      if (plays.length) {
+        playback = {}
+        replayMoves(r, plays, previous.pawns.slice())
+        return
+      }
+    }
+  }
   lobby()
 }
 

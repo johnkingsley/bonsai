@@ -37,6 +37,9 @@ test('four shortcut and seven sweep into home', () => {
   act(g, 0, { card: 3, path: 0 })
   g.turn = 0
   act(g, 0, { card: 6, path: 0 })
+  assert.deepEqual(g.history[1].motion.map((hop) => hop.to), [67, 66, 65, 64])
+  assert.deepEqual(g.history[0].motion.map((hop) => hop.to), [65, 66, 67, 68, 69, 70, 71])
+  assert.deepEqual(g.history[0].motion.filter((hop) => hop.hit != null).map((hop) => hop.hit), [4, 5])
   assert.equal(g.pawns[0], 71)
   assert.equal(g.pawns[4], -2)
   assert.equal(g.pawns[5], -2)
@@ -65,6 +68,26 @@ test('jack can swap on track and cannot reach home by jumping', () => {
   const m = choices(g, 0)[10]
   assert.equal(m.length, 1)
   assert.equal(m[0][0].swap, 4)
+  act(g, 0, { card: 10, path: 0 })
+  const [swap] = g.history[0].motion
+  assert.deepEqual([swap.id, swap.swap, swap.to], [0, 4, 6])
+})
+
+test('replay counts each landing, skips start stars and captures only on landing', () => {
+  const g = fixture([5], { 0: 14, 4: 17, 5: 20 })
+  act(g, 0, { card: 5, path: 0 })
+  const { motion } = g.history[0]
+  assert.deepEqual(motion.map((hop) => hop.to), [15, 16, 17, 18, 19, 20])
+  assert.deepEqual(motion.map((hop) => hop.hit ?? null), [null, null, null, null, null, 5])
+})
+
+test('split seven plays each pawn in order, including a partner taking over', () => {
+  const g = fixture([6], { 0: 64, 1: 69, 2: 70, 3: 71, 8: 34 })
+  const path = choices(g, 0)[6].findIndex(([a, b]) => a.steps === 4 && b.id === 8)
+  act(g, 0, { card: 6, path })
+  assert.deepEqual(g.history[0].motion.map(({ id, to }) => [id, to]), [
+    [0, 65], [0, 66], [0, 67], [0, 68], [8, 35], [8, 36], [8, 37],
+  ])
 })
 
 // Exercise complete matches and check that no two pawns share a track hole.
@@ -72,7 +95,17 @@ for (const n of [2, 3, 4])
   test(n + ' players complete a match', () => {
     const g = start(n)
     for (let k = 0; k < 8000 && g.winner == null; k++) {
+      const replay = g.pawns.slice()
+      const count = g.playCount ?? 0
       bot(g, g.exchange ? g.passes.indexOf(null) : g.turn)
+      if (g.playCount > count) {
+        for (const { id, to, hit, swap } of g.history[0].motion ?? []) {
+          if (swap != null) replay[swap] = replay[id]
+          if (hit != null) replay[hit] = -2
+          replay[id] = to
+        }
+        assert.deepEqual(replay, g.pawns)
+      }
       const track = g.pawns.filter((v) => v >= 0 && v < 68)
       assert.equal(new Set(track).size, track.length)
     }

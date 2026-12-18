@@ -67,7 +67,7 @@ export function owner(g, p = g.pawns) {
 
 // Try a move on a copy of the board. Return undefined if any step is blocked.
 // A start sits between two track holes. Each color has a private home lane.
-function advance(g, p, id, steps, sweep) {
+function advance(g, p, id, steps, sweep, motion) {
   const color = id >> 2,
     base = offset(g.n, color)
   let pos = p[id]
@@ -86,14 +86,19 @@ function advance(g, p, id, steps, sweep) {
       if (pos === base) pos = 68
       else if (pos % 17 === 0 && p.some((v, k) => v === -1 && offset(g.n, k >> 2) === pos)) return
     }
+    let hit
     if (pos >= 68) {
       // Home requires an exact fit with no jumping. Only this color uses its lane.
       if (pos > 71 || q.slice(color * 4, color * 4 + 4).includes(pos)) return
     } else if (sweep || s === Math.abs(steps) - 1) {
       // A seven sweeps every hole it crosses. Other cards capture only on landing.
-      const hit = q.indexOf(pos)
-      if (hit >= 0) q[hit] = -2
+      const occupant = q.indexOf(pos)
+      if (occupant >= 0) {
+        hit = occupant
+        q[hit] = -2
+      }
     }
+    motion?.push({ id, to: pos, hit, duration: hit == null ? 380 : 660 })
   }
   q[id] = pos
   return q
@@ -172,6 +177,20 @@ export function canDiscardAll(options, hand) {
   return hand.length > 1 && first?.[0]?.length === 0
 }
 
+// Trace only the chosen path, using the same landing and capture rules as
+// validation. Durations in milliseconds also determine when the next bot plays.
+function traceMove(g, card, steps) {
+  const motion = []
+  let before = g.pawns
+  for (const { id, swap, steps: distance, p } of steps) {
+    if (swap != null) motion.push({ id, swap, to: p[id], duration: 1600 })
+    else if (!distance) motion.push({ id, to: -1, duration: 800 })
+    else advance(g, before, id, distance, rank(card) === 7, motion)
+    before = p
+  }
+  return motion
+}
+
 // Apply a submitted exchange, move or discard. Rebuild legal paths here so the
 // browser only needs to send a card ID and a path index.
 export function act(g, i, { cards, card, path, discardAll }) {
@@ -209,11 +228,13 @@ export function act(g, i, { cards, card, path, discardAll }) {
     if (!Number.isInteger(path) || !g.hands[i]?.includes(card) || !Array.isArray(steps))
       throw Error('Invalid play')
     g.hands[i].splice(g.hands[i].indexOf(card), 1)
+    const motion = traceMove(g, card, steps)
     if (steps.length) g.pawns = steps.at(-1).p
-    g.history.unshift({ i, card, steps: steps.map(({ p, ...s }) => s) })
+    g.history.unshift({ i, card, motion, steps: steps.map(({ p, ...s }) => s) })
   }
 
   // Keep recent plays for the table. Skip empty hands until everyone needs a deal.
+  g.playCount = (g.playCount ?? 0) + 1
   g.history.length = Math.min(g.history.length, 8)
   if (done(g.pawns, i) && (g.n !== 4 || done(g.pawns, next(g, i, 2)))) g.winner = i
   else if (!g.hands.some((h) => h.length)) deal(g)

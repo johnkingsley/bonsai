@@ -217,6 +217,8 @@ const pending = new Set()
 function queue(r) {
   if (pending.has(r.code) || !bots(r)) return
   pending.add(r.code)
+  const motion = r.g.history[0]?.motion ?? []
+  const playback = motion.reduce((total, hop) => total + hop.duration, 0)
   setTimeout(() => {
     pending.delete(r.code)
     const current = getRoom(r.code)
@@ -224,7 +226,7 @@ function queue(r) {
     bot(current.g, current.g.turn)
     queue(current)
     save(current)
-  }, 1100)
+  }, 1100 + playback)
 }
 
 // Resume any pending computer turns after a server restart.
