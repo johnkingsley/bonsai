@@ -9,4 +9,9 @@ test -s /run/tls/privkey.pem && test -r /run/tls/privkey.pem || exit 1
 # Keep the signing key out of process arguments, Docker metadata and persistent container storage.
 cat /run/turnserver.conf > /tmp/turnserver.conf
 printf 'static-auth-secret=%s\n' "$secret" >> /tmp/turnserver.conf
-exec /usr/local/bin/bonsai-turnserver -c /tmp/turnserver.conf --use-auth-secret --realm="$TURN_HOST" --external-ip="$TURN_IP"
+# The dedicated TURN network gives this container one IPv4 address. Map
+# same-server peers back to this interface instead of the wildcard listener.
+relay_ip=$(hostname -i)
+case "$relay_ip" in ''|*[!0-9.]*) echo "Expected one TURN container IPv4 address" >&2; exit 1 ;; esac
+exec /usr/local/bin/bonsai-turnserver -c /tmp/turnserver.conf --use-auth-secret --realm="$TURN_HOST" \
+  --relay-ip="$relay_ip" --external-ip="$TURN_IP/$relay_ip"

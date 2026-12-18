@@ -62,6 +62,10 @@ deployment/compose logs --tail=60 turn
 
 ## Firewall and verification
 
+Keep Coturn on its dedicated Docker network with one IPv4 address. At startup, Bonsai maps TURN_IP to that container address. Coturn allows that one address through the private network restrictions so two players using the same server can exchange packets. Other private addresses remain blocked. Keep the IPv6 deny range starting at `::1` because Coturn treats `::` as a wildcard that also matches IPv4.
+
+When testing two relayed players, look for a selected pair with two relay candidates on TURN_IP and different UDP ports. Check audio in both directions. Denials for private client addresses are expected during negotiation. A public IPv4 address denied by the IPv6 range indicates the old configuration is still active.
+
 Allow inbound UDP and TCP on TURN_PORT (default 3478), TCP 5349 for TLS, and UDP 49160–49259 for media. Apply the policy at the VPS provider and in Docker's forwarding path. [Docker publishing](https://docs.docker.com/engine/network/packet-filtering-firewalls/) can bypass host INPUT rules. Leave port 3000 on loopback. Keep administration ports closed. TURN traffic goes directly to Coturn. Apache and its Fail2ban jail only protect the web app.
 
 From another network check the certificate with `openssl s_client -connect turn.example.org:5349 -servername turn.example.org -verify_hostname turn.example.org -verify_return_error </dev/null`. Join one table from two networks and enable voice on both. Check about:webrtc or chrome://webrtc-internals for relay candidates. On a network where direct connections fail, confirm a selected relay pair and two-way audio. Keep the call open through renewal and try reconnecting after ten minutes.
