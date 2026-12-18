@@ -1034,7 +1034,7 @@ main.admin {
   display: none;
 }
 #voice button,
-#voice summary {
+#listeners > summary {
   display: grid;
   place-items: center;
   width: 34px;
@@ -1062,14 +1062,14 @@ main.admin {
 #game-sound {
   margin-right: 6px;
 }
-#voice summary::-webkit-details-marker {
+#listeners > summary::-webkit-details-marker {
   display: none;
 }
-#voice summary {
+#listeners > summary {
   background: #e6ede5;
 }
-#voice summary:hover,
-#listeners[open] summary {
+#listeners > summary:hover,
+#listeners[open] > summary {
   background: #d1e2d4;
 }
 #voice button[aria-pressed=false],
@@ -1078,13 +1078,16 @@ main.admin {
   border-color: transparent;
   color: var(--red);
 }
-#voice-status {
+#voice-panel {
   position: absolute;
   z-index: 5;
   top: calc(100% + 8px);
   left: 50%;
   transform: translateX(-50%);
-  width: min(240px, 60vw);
+  width: min(320px, 94vw);
+  max-height: calc(100dvh - 104px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 12px;
   border: 1px solid var(--line);
   border-radius: 9px;
@@ -1092,6 +1095,44 @@ main.admin {
   box-shadow: 0 4px 16px #142f201a;
   font-size: 14px;
   overflow-wrap: anywhere;
+}
+#voice-diagnostics {
+  border-top: 1px solid var(--line);
+  margin-top: 10px;
+  font-variant-numeric: tabular-nums;
+}
+#voice-diagnostics summary {
+  cursor: pointer;
+  padding-top: 9px;
+  font-weight: bold;
+}
+#voice-readings section {
+  background: var(--paper);
+  padding: 9px 11px;
+  border-radius: 7px;
+  margin-top: 8px;
+  font-size: 13px;
+  white-space: pre-line;
+}
+#voice-readings strong {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+}
+#voice-readings output {
+  flex: none;
+}
+#voice-readings meter {
+  display: block;
+  width: 100%;
+  height: 14px;
+  margin: 3px 0 5px;
+}
+@media (max-width: 600px) {
+  #voice-panel {
+    position: fixed;
+    top: 64px;
+  }
 }
 #nav :is(.admin-link, [data-do=login], [data-do=logout]) svg {
   display: none;
@@ -1148,7 +1189,7 @@ main.admin {
 
 @media (max-width: 350px) {
   #voice button,
-  #voice summary {
+  #listeners > summary {
     width: 30px;
     min-height: 30px;
   }

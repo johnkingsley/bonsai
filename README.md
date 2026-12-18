@@ -54,6 +54,10 @@ Some browsers require a tap or keypress before sound can play. Hidden tabs and r
 
 Seated players and the host can select the headphones icon in the header to join audio with their microphone off. The microphone icon controls what others hear and releases the microphone when switched off. The speaker icon mutes or restores incoming voices. Select the people icon to see who’s connected or the red handset to leave audio without leaving the game. Joining from another tab takes over the same seat’s audio session.
 
+For one-way audio, join voice on both devices and open **People → Audio diagnostics** on each. Speak on one device and compare **Your microphone** with the meter under your name on the other device. The incoming meter measures audio before speaker mute. Levels below −60 dB are very quiet. If packets arrive but incoming energy stays at zero, check the sending microphone. If the incoming meter moves but you hear nothing, check the speaker toggle, audio engine state and device output.
+
+Packet counts, packet loss and incoming energy are cumulative for the current streams. “Lost at peer” comes from the other browser’s feedback. A dash means the browser has no reading available. “Direct” and “TURN relay” describe the selected connection. Diagnostics run locally only while the panel is visible.
+
 Use HTTPS or localhost for microphone access. Browsers exchange audio directly over WebRTC, which can reveal network addresses to other participants. Bonsai keeps connection details temporarily in server memory and does not record audio.
 
 For the [production Coturn setup](deployment/turn.md), Bonsai issues ten-minute relay credentials to hosts and seated players while another participant is in voice chat. The signing secret stays on the server.

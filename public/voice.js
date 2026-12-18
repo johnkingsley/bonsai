@@ -1,7 +1,9 @@
+import { monitorVoice } from './diagnostics.js'
+
 const bar = document.querySelector('#voice')
 const listeners = document.querySelector('#listeners')
 document.addEventListener('click', (event) => {
-  if (!listeners.contains(event.target)) listeners.open = false
+  if (!event.composedPath().includes(bar)) listeners.open = false
 })
 document.addEventListener('keydown', (event) => {
   if (event.key === 'Escape') listeners.open = false
@@ -57,6 +59,8 @@ function start(room, api, toast) {
   const pending = []
   let id, iceServers, turnExpires, track, timer, stopped = false
   let lastSuccess = Date.now()
+  const nameOf = peer => room.players[peer.seat] ?? (peer.seat === -1 ? 'Host' : 'Player')
+  const stopMonitor = monitorVoice(listeners, context, output, peers, nameOf, () => track)
   current = { stop, update(next) { room = next } }
   join.hidden = true
   listeners.hidden = mic.hidden = sound.hidden = leave.hidden = false
@@ -71,7 +75,7 @@ function start(room, api, toast) {
     const labels = []
     for (const peer of peers.values()) {
       const state = peer.pc?.connectionState
-      const name = room.players[peer.seat] ?? (peer.seat === -1 ? 'Host' : 'Player')
+      const name = nameOf(peer)
       labels.push(name + (state === 'connected' ? peer.mic ? '' : ' (muted)' :
         state === 'failed' ? ' (retrying)' : ' (connecting)'))
     }
@@ -89,6 +93,7 @@ function start(room, api, toast) {
     if (stopped) return
     stopped = true
     window.removeEventListener('pagehide', stop)
+    stopMonitor()
     clearTimeout(timer)
     track?.stop()
     for (const peer of peers.values()) close(peer)

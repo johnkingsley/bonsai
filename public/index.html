@@ -25,7 +25,13 @@
     <summary aria-label="Audio participants" title="Audio participants">
       <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><circle cx="9" cy="7" r="3.5"/><path d="M2 20v-1a7 6 0 0 1 14 0v1M16 4a3.5 3.5 0 0 1 0 7m2 3q4 1 4 6"/></svg>
     </summary>
-    <span id="voice-status" role="status"></span>
+    <div id="voice-panel">
+      <div id="voice-status" role="status"></div>
+      <details id="voice-diagnostics">
+        <summary>Audio diagnostics</summary>
+        <div id="voice-readings"></div>
+      </details>
+    </div>
   </details>
   <button id="leave-audio" aria-label="Leave audio" title="Leave audio" hidden>
     <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M2 13q10-9 20 0v4l-5 1-1-5q-4-1.5-8 0l-1 5-5-1z"/></svg>

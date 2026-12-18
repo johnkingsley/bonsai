@@ -134,6 +134,7 @@ for (const [name, type] of Object.entries({
   'sounds.js': 'text/javascript',
   'counts.wav': 'audio/wav',
   'moves.wav': 'audio/wav',
+  'diagnostics.js': 'text/javascript',
   'voice.js': 'text/javascript',
   'app.js': 'text/javascript',
   'logo.svg': 'image/svg+xml',
