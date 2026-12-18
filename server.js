@@ -226,14 +226,16 @@ function configure(r, b) {
     p.name = name + ' (bot)'
     for (let n = 2; names.has(p.name); n++) p.name = name + ' ' + n + ' (bot)'
   })
-  // Recovery links and audio connections are tied to the original seat.
+  // Recovery links belong to the original seat. Audio follows the person.
   before.forEach((p, i) => {
-    if (p && p !== r.players[i]) {
-      delete p.recovery
-      calls.get(r.code)?.delete(i)
-    }
+    if (p && p !== r.players[i]) delete p.recovery
   })
-  if (r.players.some((p) => p?.uid === r.host)) calls.get(r.code)?.delete(-1)
+}
+
+function member(r, uid) {
+  if (!uid) return
+  return r.players.find((p) => p?.uid === uid) ?? r.viewers.find((p) => p.uid === uid) ??
+    (uid === r.host ? { name: 'Host' } : undefined)
 }
 
 function summary({ code, name, time, n, players, g }) {
@@ -260,6 +262,7 @@ function view(r, uid, rev) {
     players: r.players.map((x) => x?.name ?? null),
   }
   const viewer = r.viewers.findIndex((p) => p.uid === uid)
+  room.joined = me >= 0 || viewer >= 0 || room.host
   if (!r.g) {
     room.scheduled = r.scheduled
     room.bots = r.players.map((p) => !!p?.bot)
@@ -267,7 +270,7 @@ function view(r, uid, rev) {
     room.viewers = r.viewers.map((p) => p.name)
   }
   if (room.host && r.g?.winner == null) room.recoverable = r.players.map((p) => guestSeat(p, r.host))
-  if (r.g && (me >= 0 || viewer >= 0 || room.host)) {
+  if (r.g && room.joined) {
     const { hands, deck, passes, played, ...state } = r.g
     const options = me >= 0 ? choices(r.g, me) : {}
     const hand = hands[me] ?? []
@@ -395,7 +398,7 @@ function recentChat(code, after) {
   return (chats.get(code) || []).filter((m) => m.id > after && m.expires > Date.now())
 }
 
-// Voice is ephemeral. Keep one connection per seat, separate from game revisions.
+// Voice is ephemeral. Keep one connection per participant, separate from game revisions.
 // Each browser sees only descriptions addressed to its current connection.
 const calls = new Map()
 const turn = configureTurn(process.env)
@@ -403,42 +406,43 @@ const iceServers = JSON.parse(process.env.ICE_SERVERS || '[{"urls":"stun:stun.l.
 
 function expireCalls() {
   for (const [code, call] of calls) {
-    for (const [seat, peer] of call) {
-      if (peer.expires <= Date.now()) call.delete(seat)
+    for (const [uid, peer] of call) {
+      if (peer.expires <= Date.now()) call.delete(uid)
     }
     if (!call.size) calls.delete(code)
   }
 }
 setInterval(expireCalls, 5000).unref()
 
-function voice(r, me, uid, b) {
+function voice(r, uid, name, b) {
   const call = calls.get(r.code) || new Map()
-  let self = call.get(me)
+  let self = call.get(uid)
   if (b.join) {
     self = { id: secret(), signals: new Map() }
-    call.set(me, self)
+    call.set(uid, self)
     calls.set(r.code, call)
   } else if (!self || self.id !== b.id || self.expires <= Date.now()) return { ended: true }
   if (b.leave) {
-    call.delete(me)
+    call.delete(uid)
     return {}
   }
   self.expires = Date.now() + 20000
+  self.name = name
   self.mic = b.mic === true
   if (b.signal) {
     const { to, sdp, round } = b.signal
     check(typeof sdp === 'string' && typeof round === 'string' && round.length <= 64,
       'Invalid audio description.')
     for (const peer of call.values()) {
-      if (peer.id === to && peer !== self) peer.signals.set(me, { from: self.id, sdp, round })
+      if (peer.id === to && peer !== self) peer.signals.set(uid, { from: self.id, sdp, round })
     }
   }
   const peers = []
-  for (const [seat, peer] of call) {
-    if (seat === me || peer.expires <= Date.now()) continue
-    const signal = self.signals.get(seat)
+  for (const [other, peer] of call) {
+    if (peer === self || peer.expires <= Date.now()) continue
+    const signal = self.signals.get(other)
     peers.push({
-      seat, id: peer.id, mic: peer.mic,
+      name: peer.name, id: peer.id, mic: peer.mic,
       signal: signal?.from === peer.id ? signal : undefined,
     })
   }
@@ -471,9 +475,9 @@ async function api(b, req, res) {
   throttle(req.clientIP, op, !uid)
   if (op === 'voice') {
     const room = getRoom(b.code)
-    const seat = room.players.findIndex((p) => p && p.uid === uid && !p.bot)
-    check(uid && (seat >= 0 || uid === room.host), 'Join the table to use voice chat.')
-    return voice(room, seat, uid, b)
+    const participant = member(room, uid)
+    check(participant, 'Join the table to use voice chat.')
+    return voice(room, uid, participant.name, b)
   }
   if (typeof op === 'string' && op.startsWith('admin')) {
     const result = administration(uid, b)
@@ -591,7 +595,7 @@ async function api(b, req, res) {
   // Operations on an existing room
   const r = getRoom(b.code)
   const me = r.players.findIndex((x) => x?.uid === uid)
-  const participant = me >= 0 || uid === r.host
+  const participant = member(r, uid)
   if (op === 'view') {
     const result = view(r, uid, b.rev)
     if (participant && Number.isSafeInteger(b.after)) result.chat = recentChat(r.code, b.after)
@@ -603,7 +607,7 @@ async function api(b, req, res) {
       'Enter a message up to 160 characters.')
     const messages = recentChat(r.code, 0)
     const id = Math.max(Date.now(), (messages.at(-1)?.id ?? 0) + 1)
-    const name = r.players[me]?.name ?? r.viewers.find((p) => p.uid === uid)?.name ?? user?.name ?? 'Host'
+    const { name } = participant
     messages.push({ id, seat: me, name, text: b.text.trim().replace(/\s+/g, ' '), expires: Date.now() + 10000 })
     chats.set(r.code, messages.slice(-30))
     return { chat: recentChat(r.code, b.after ?? 0) }
@@ -638,13 +642,13 @@ async function api(b, req, res) {
         r.g?.winner == null,
       'Link expired or already used. Ask the host for a new link.'
     )
-    calls.get(r.code)?.delete(b.seat)
+    calls.get(r.code)?.delete(player.uid)
     r.viewers = r.viewers.filter((p) => p.uid !== uid)
     player.uid = uid
     delete player.recovery
     securityEvent(req, res, 'recovery_success')
   } else if (op === 'join') {
-    if (participant || r.viewers.some((p) => p.uid === uid)) return view(r, uid)
+    if (participant) return view(r, uid)
     const name = clean(b.name)
     check(![...r.players, ...r.viewers].some((p) => p?.name === name), 'That name is taken.')
     r.viewers.push({ uid, name })

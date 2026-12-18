@@ -2,7 +2,7 @@
 
 This optional service targets the [Apache VPS deployment](README.md) with rootful Docker and a public IPv4 address assigned directly to the host. Run the setup as root in /opt/bonsai. Use a maintenance window for container replacement.
 
-Bonsai checks the session and table membership on each voice poll. The host and seated players, including guests, receive relay credentials only while another voice participant is present. Protect table invitations accordingly. Browsers prefer direct WebRTC and can fall back to Coturn. Enabling this overlay replaces the default Google STUN server and any static ICE_SERVERS entries.
+Bonsai checks the session and table membership on each voice poll. Players and viewers, including guests, receive relay credentials only while another voice participant is present. Protect table invitations accordingly. Browsers prefer direct WebRTC and can fall back to Coturn. Enabling this overlay replaces the default Google STUN server and any static ICE_SERVERS entries.
 
 Credentials authorize new allocations for ten minutes and refresh after eight minutes. Leaving stops renewal. A participant can copy credentials and use them elsewhere until expiry. Existing allocations may last longer. Coturn cannot verify which web page sent a request. Keep the host clock synchronized.
 

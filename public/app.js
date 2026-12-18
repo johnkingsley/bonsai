@@ -723,7 +723,7 @@ function lobby() {
     main.innerHTML = '<section class="panel"><a href="/">← Back to games</a><p>This guest lobby can no longer start. Sign in and create a new game.</p></section>'
     return
   }
-  const joined = r.host || r.me >= 0 || r.viewer >= 0
+  const joined = r.joined
   const viewers = r.viewers ?? []
   const open = r.n - r.count
   const oldName = $('form[data-op="join"] input')
@@ -1029,7 +1029,7 @@ let playback = null
 function update(r) {
   if (!r.same) {
     if (!r.game) document.title = 'Bonsai · Online card game'
-    chat.hidden = r.me < 0 && !r.host
+    chat.hidden = !r.joined
     if (chat.hidden) messages.replaceChildren()
   }
   displayChat(r.chat)

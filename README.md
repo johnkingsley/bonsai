@@ -40,7 +40,7 @@ Run a single instance with a persistent volume mounted at /data. Back up that vo
 
 ## Table chat
 
-In the lobby or during play, type up to 160 characters below the header and press Enter or tap the send icon. Each message shows the sender’s name on a bubble matching their board color. A host watching without a seat has a black bubble. Messages drift down the screen and fade after eight seconds. With reduced motion enabled, they fade in place. The server keeps recent messages in memory for delivery for ten seconds and saves no chat history.
+In the lobby or during play, type up to 160 characters below the header and press Enter or tap the send icon. Each message shows the sender’s name on a bubble matching their board color. Viewers, including hosts who watch, have black bubbles. Messages drift down the screen and fade after eight seconds. With reduced motion enabled, they fade in place. The server keeps recent messages in memory for delivery for ten seconds and saves no chat history.
 
 ## Game sounds
 
@@ -52,7 +52,7 @@ Some browsers require a tap or keypress before sound can play. Hidden tabs and r
 
 ## Voice chat
 
-Seated players and the host can select the headphones icon in the header to join audio with their microphone off. The microphone icon controls what others hear and releases the microphone when switched off. The speaker icon mutes or restores incoming voices. Select the people icon to see who’s connected or the red handset to leave audio without leaving the game. Joining from another tab takes over the same seat’s audio session.
+Players and viewers can select the headphones icon in the header to join audio with their microphone off. The microphone icon controls what others hear and releases the microphone when switched off. The speaker icon mutes or restores incoming voices. Select the people icon to see who’s connected or the red handset to leave audio without leaving the game. Joining from another tab takes over your audio session.
 
 For one-way audio, join voice on both devices and open **People → Audio diagnostics** on each. Speak on one device and compare **Your microphone** with the meter under your name on the other device. The incoming meter measures audio before speaker mute. Levels below −60 dB are very quiet. Use the live meters to check for speech. Chrome can report zero incoming energy even during successful playback through Web Audio. If the incoming meter moves but you hear nothing, check the speaker toggle, audio engine state and device output.
 
@@ -60,7 +60,7 @@ Packet counts, packet loss and incoming energy are cumulative for the current st
 
 Use HTTPS or localhost for microphone access. Browsers exchange audio directly over WebRTC, which can reveal network addresses to other participants. Bonsai keeps connection details temporarily in server memory and does not record audio.
 
-For the [production Coturn setup](deployment/turn.md), Bonsai issues ten-minute relay credentials to hosts and seated players while another participant is in voice chat. The signing secret stays on the server.
+For the [production Coturn setup](deployment/turn.md), Bonsai issues ten-minute relay credentials to players and viewers while another participant is in voice chat. The signing secret stays on the server.
 
 By default clients use Google's STUN server for network discovery. Some networks require a TURN relay. To configure your own servers, export `ICE_SERVERS` as a JSON array before starting Node or Compose. For example, `export ICE_SERVERS='[{"urls":"stun:stun.example.org:3478"}]'`. Use `[]` for local-only discovery. TURN entries can include `username` and `credential`. Anyone who joins a call receives these values, so use scoped credentials and keep relay administration secrets private.
 
@@ -123,7 +123,7 @@ For the Docker Compose plugin use `docker compose` in place of `docker-compose`.
 
 - Sign in and choose **Play now** to open a four-seat lobby. **Schedule a game** asks for a date and time, then opens the same lobby. Use **Edit details** to change the game name, your display name or the scheduled time. Times appear in each visitor’s local time zone.
 - Choose **Invite** in the lobby or **Invite viewers** at the table. Guests can scan the QR code with a phone or tablet camera. The browser generates it locally from the invitation link. Open Bonsai at an address both devices can reach, since localhost only works on the host device. You can also use **Copy invite**, **Email invite** or the device share sheet to invite people. The link and game code stay the same when you edit the lobby. Send updated details yourself if plans change. There are no automatic reminders.
-- Guests open the link or choose **Join with code**, then enter a display name. Everyone joins as a viewer. Any number of viewers can watch the board, including after play starts. Keep the invitation private. Viewers have no hand, moves, text chat or voice chat, though a host who watches keeps both chat controls.
+- Guests open the link or choose **Join with code**, then enter a display name. Everyone joins as a viewer. Any number of viewers can watch the board, including after play starts. Keep the invitation private. Viewers can send and receive text messages and join voice chat in the lobby and during play. They cannot see private hands or make moves.
 - Only the host can change the player count or assign seats. Choose a viewer in a color’s menu to give them that seat. Choose another seated player to swap places. Choosing **Bot** or **Open seat** moves the person to Viewers. You can do this with your own seat too. Red and green play blue and purple in a four-player game. Two or three players play individually. Reducing the player count moves people in removed seats to Viewers.
 - Fill every seat with a player or bot and choose **Lock and start**. This locks the lineup and deals immediately, even for all-bot games. The scheduled time is a meeting time. Only the host starts the game.
 - Select cards and confirm the exchange. On your turn select a playable card and choose a move for a pawn labeled A, B, C, or D. Selecting a move keeps its arrow on the board. Pawns stay in place until you press **Play**. For sevens, choose moves until all seven steps are allocated.

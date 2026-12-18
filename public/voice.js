@@ -24,7 +24,7 @@ function toggle(button, on, label, path) {
 }
 
 export function setupVoice(room, api, toast) {
-  if (room.me < 0 && !room.host) {
+  if (!room.joined) {
     current?.stop()
     bar.hidden = !room.game
     join.hidden = true
@@ -60,7 +60,7 @@ function start(room, api, toast) {
   const pending = []
   let id, iceServers, turnExpires, track, timer, stopped = false
   let lastSuccess = Date.now()
-  const nameOf = peer => room.players[peer.seat] ?? (peer.seat === -1 ? 'Host' : 'Player')
+  const nameOf = peer => peer.name
   const stopMonitor = monitorVoice(listeners, context, output, peers, nameOf, () => track)
   current = { stop, update(next) { room = next } }
   join.hidden = true
@@ -141,7 +141,7 @@ function start(room, api, toast) {
     }
   }
 
-  // The lower seat offers. Negotiate audio in both directions once so muting
+  // The lower connection ID offers, including between two viewers. Negotiate audio in both directions once so muting
   // and releasing the microphone never requires a new offer.
   async function connect(peer, offer) {
     const pc = peer.pc = new RTCPeerConnection({ iceServers })
@@ -185,9 +185,9 @@ function start(room, api, toast) {
   }
 
   async function sync(remote) {
-    const { signal, seat } = remote
+    const { signal } = remote
     let peer = peers.get(remote.id)
-    const initiator = room.me < seat
+    const initiator = id < remote.id
     if (peer?.pc && (initiator
       ? peer.pc.connectionState === 'failed' ||
         (peer.pc.connectionState !== 'connected' && Date.now() - peer.started > 20000)
@@ -196,9 +196,10 @@ function start(room, api, toast) {
       peer = null
     }
     if (!peer) {
-      peer = { id: remote.id, seat, mic: remote.mic }
+      peer = { id: remote.id }
       peers.set(peer.id, peer)
     }
+    peer.name = remote.name
     peer.mic = remote.mic
     try {
       if (!peer.pc && (initiator || signal)) await connect(peer, initiator ? null : signal)
