@@ -55,7 +55,7 @@ function start(room, api, toast) {
   output.connect(context.destination)
   const peers = new Map()
   const pending = []
-  let id, iceServers, track, timer, stopped = false
+  let id, iceServers, turnExpires, track, timer, stopped = false
   let lastSuccess = Date.now()
   current = { stop, update(next) { room = next } }
   join.hidden = true
@@ -198,7 +198,7 @@ function start(room, api, toast) {
   async function poll() {
     try {
       const signal = pending[0]
-      const result = await api('voice', { join: !id, id, mic: !!track, signal }, AbortSignal.timeout(8000))
+      const result = await api('voice', { join: !id, id, turnExpires, mic: !!track, signal }, AbortSignal.timeout(8000))
       if (stopped) {
         if (!id && result.id) api('voice', { id: result.id, leave: true }).catch(() => {})
         return
@@ -210,7 +210,17 @@ function start(room, api, toast) {
       lastSuccess = Date.now()
       if (signal) pending.shift()
       id = result.id
-      iceServers ??= result.iceServers
+      if (result.iceServers) {
+        iceServers = result.iceServers
+        turnExpires = result.turnExpires
+        for (const peer of peers.values()) {
+          try {
+            peer.pc?.setConfiguration({ iceServers })
+          } catch {
+            close(peer)
+          }
+        }
+      }
       for (const peer of peers.values()) {
         if (!result.peers.some((p) => p.id === peer.id)) close(peer)
       }

@@ -1,0 +1,46 @@
+# Loaded by deployment/compose only after TURN provisioning.
+services:
+  bonsai:
+    environment:
+      TURN_HOST: ${TURN_HOST:?Set TURN_HOST in .env}
+      TURN_SECRET_FILE: /run/turn-secret
+      ICE_SERVERS: "[]"
+    volumes:
+      - ./.turn/secret:/run/turn-secret:ro
+  turn:
+    build:
+      context: ./deployment
+      dockerfile: Dockerfile.turn
+    user: "65534:65533"
+    entrypoint: ["/bin/sh", "/run/start-turn.sh"]
+    environment:
+      TURN_HOST: ${TURN_HOST:?Set TURN_HOST in .env}
+      TURN_IP: ${TURN_IP:?Set TURN_IP in .env}
+    volumes:
+      - ./deployment/start-turn.sh:/run/start-turn.sh:ro
+      - ./deployment/turnserver.conf:/run/turnserver.conf:ro
+      - ./.turn/secret:/run/turn-secret:ro
+      - ./.turn/tls:/run/tls:ro
+    ports:
+      - "${TURN_IP}:3478:3478/udp"
+      - "${TURN_IP}:3478:3478/tcp"
+      - "${TURN_IP}:5349:5349/tcp"
+      - "${TURN_IP}:49160-49259:49160-49259/udp"
+    networks: [turn-public]
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=8m,mode=1777
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 192m
+    cpus: 1.0
+    pids_limit: 64
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "3"
+networks:
+  turn-public: {}

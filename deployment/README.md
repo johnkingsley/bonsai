@@ -65,6 +65,8 @@ curl -fsS "https://$site/" >/dev/null
 
 The TLS host sets HSTS for this hostname for a year. Keep its certificate and renewals working. The application expects Apache to overwrite X-Bonsai-Client-IP using the TCP peer and accepts it only from the configured Docker gateway. Requests missing this header in production get HTTP 403. If every request fails, check the host's Docker bridge address and Apache modules. Never publish the backend on all network interfaces. If you later add another proxy, revisit both IP handling and firewall enforcement first.
 
+For optional WebRTC relaying, follow the [private TURN setup](turn.md) after HTTPS is working.
+
 ## 4. Enable the Bonsai Fail2ban jail
 
 **Scope:** The jail requests a block on ports 80 and 443. With a standard multiport firewall action this affects every site on those ports for that IP, including other Apache sites on the VPS. The installed Fail2ban action determines final scope. Check existing action overrides and allowlists first. Players behind the same public IP share a limit. Keep your management connection open while verifying the configuration.
@@ -168,7 +170,7 @@ After pushing a release to GitHub’s `master` branch, run this on the VPS from 
 sudo /opt/bonsai/deployment/update.sh
 ```
 
-The updater fetches `origin/master`, takes a verified backup of the running database, fast-forwards the checkout, and builds the production image with a fresh base image check. It then replaces only the Bonsai container and checks the local HTTP endpoint. There is a brief interruption. The named volume and local `.env` are preserved. Running it again at the same commit still rebuilds and restarts the service.
+The updater fetches `origin/master`, takes a verified backup of the running database, fast-forwards the checkout, and builds the production image with a fresh base image check. It then replaces Bonsai and the optional TURN container when enabled and checks the local HTTP endpoint. There is a brief interruption. The named volume and local `.env` are preserved. Running it again at the same commit still rebuilds and restarts the service.
 
 The script stops if the checkout has local changes, is on another branch, or cannot fast-forward. Check `git status` to investigate. If the fetch, backup or build fails, the running container stays online. If startup fails, inspect `deployment/compose logs --tail=50 bonsai` and rerun the updater after fixing the issue. If the container is stopped, start it with `deployment/compose up -d --no-build bonsai` before retrying so the live backup can run.
 

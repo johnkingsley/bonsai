@@ -48,6 +48,8 @@ Seated players and the host can select the headphones icon in the header to join
 
 Use HTTPS or localhost for microphone access. Browsers exchange audio directly over WebRTC, which can reveal network addresses to other participants. Bonsai keeps connection details temporarily in server memory and does not record audio.
 
+For the [production Coturn setup](deployment/turn.md), Bonsai issues ten-minute relay credentials to hosts and seated players while another participant is in voice chat. The signing secret stays on the server.
+
 By default clients use Google's STUN server for network discovery. Some networks require a TURN relay. To configure your own servers, export `ICE_SERVERS` as a JSON array before starting Node or Compose. For example, `export ICE_SERVERS='[{"urls":"stun:stun.example.org:3478"}]'`. Use `[]` for local-only discovery. TURN entries can include `username` and `credential`. Anyone who joins a call receives these values, so use scoped credentials and keep relay administration secrets private.
 
 ## Create the first admin

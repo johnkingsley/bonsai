@@ -86,13 +86,24 @@ if (server) {
   const listener = await guests[0]('voice', joinAudio)
   assert.equal(listener.peers[0].id, caller.id)
   const signal = { to: listener.id, sdp: 'private offer', round: 'first' }
-  await host('voice', { code, id: caller.id, mic: true, signal })
+  const response = await host('voice', { code, id: caller.id, mic: true, signal })
+  if (process.env.TURN_HOST) {
+    assert.equal(caller.iceServers, undefined)
+    assert.ok(listener.turnExpires > Date.now() / 1000)
+    assert.notEqual(response.iceServers[0].username, listener.iceServers[0].username)
+    const ack = await host('voice', { code, id: caller.id, mic: true, turnExpires: response.turnExpires })
+    assert.equal(ack.iceServers, undefined)
+  } else {
+    assert.ok(Array.isArray(caller.iceServers))
+    assert.equal(response.iceServers, undefined)
+  }
   const observer = await guests[1]('voice', joinAudio)
   assert.ok(observer.peers.every((p) => !p.signal))
   const incoming = await guests[0]('voice', { code, id: listener.id })
   assert.equal(incoming.peers[0].signal.sdp, signal.sdp)
   assert.equal(incoming.peers[0].mic, true)
   await guests[1]('voice', { code, id: observer.id, leave: true })
+  assert.deepEqual(await guests[1]('voice', { code, id: observer.id }), { ended: true })
   assert.equal((await host('voice', { code, id: caller.id })).peers.length, 1)
 
   // Verify private hands and simultaneous exchanges before trying a move.

@@ -2,6 +2,9 @@
 # Always apply the production overlay, even when invoked from a timer.
 set -eu
 cd "$(dirname "$0")/.."
+if [ -f .turn/enabled ]; then
+  set -- -f deployment/compose.turn.yaml "$@"
+fi
 if docker compose version >/dev/null 2>&1; then
   exec docker compose -f compose.yaml -f deployment/compose.production.yaml "$@"
 fi

@@ -1,0 +1,6 @@
+FROM coturn/coturn:4.19.2-r0-alpine@sha256:974824bdefa8759b7aa4508daf5066fdd9f5411e925055b6132fb2904aecca01
+# A plain copy drops the upstream binary's file capabilities. With all
+# capabilities dropped, Linux otherwise rejects exec of that binary.
+USER root
+RUN cp /usr/bin/turnserver /usr/local/bin/bonsai-turnserver
+USER 65534:65533

@@ -31,13 +31,15 @@ main() {
   deployment/backup.sh
   git merge --ff-only --no-overwrite-ignore "$target"
   deployment/compose config -q
-  deployment/compose build --pull bonsai
+  local services=(bonsai)
+  if [[ -f .turn/enabled ]]; then services+=(turn); fi
+  deployment/compose build --pull "${services[@]}"
 
   # Standalone Compose 1.29 can fail to recreate an existing container.
-  # Remove only the stopped service, leaving the named volume attached to the project.
-  deployment/compose stop bonsai
-  deployment/compose rm -f bonsai
-  deployment/compose up -d --no-build bonsai
+  # Remove only the stopped services, leaving the named volume attached to the project.
+  deployment/compose stop "${services[@]}"
+  deployment/compose rm -f "${services[@]}"
+  deployment/compose up -d --no-build "${services[@]}"
   endpoint=$(deployment/compose port bonsai 3000)
   [[ "$endpoint" == 127.0.0.1:* ]] || fail "Expected a loopback port, got $endpoint."
   if ! curl --noproxy '*' -fsS --max-time 5 --retry 10 --retry-delay 1 --retry-connrefused \

@@ -7,6 +7,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto'
 import { promisify } from 'node:util'
 import { guard, throttle, securityEvent, recordFailure } from './security.js'
+import { configureTurn } from './turn.js'
 import { start, act, choices, bot, canDiscardAll } from './game.js'
 
 // Storage and session helpers
@@ -314,6 +315,7 @@ function recentChat(code, after) {
 // Voice is ephemeral. Keep one connection per seat, separate from game revisions.
 // Each browser sees only descriptions addressed to its current connection.
 const calls = new Map()
+const turn = configureTurn(process.env)
 const iceServers = JSON.parse(process.env.ICE_SERVERS || '[{"urls":"stun:stun.l.google.com:19302"}]')
 
 function expireCalls() {
@@ -326,14 +328,14 @@ function expireCalls() {
 }
 setInterval(expireCalls, 5000).unref()
 
-function voice(r, me, b) {
+function voice(r, me, uid, b) {
   const call = calls.get(r.code) || new Map()
   let self = call.get(me)
   if (b.join) {
     self = { id: secret(), signals: new Map() }
     call.set(me, self)
     calls.set(r.code, call)
-  } else if (!self || self.id !== b.id) return { ended: true }
+  } else if (!self || self.id !== b.id || self.expires <= Date.now()) return { ended: true }
   if (b.leave) {
     call.delete(me)
     return {}
@@ -350,14 +352,17 @@ function voice(r, me, b) {
   }
   const peers = []
   for (const [seat, peer] of call) {
-    if (seat === me) continue
+    if (seat === me || peer.expires <= Date.now()) continue
     const signal = self.signals.get(seat)
     peers.push({
       seat, id: peer.id, mic: peer.mic,
       signal: signal?.from === peer.id ? signal : undefined,
     })
   }
-  return { id: self.id, peers, iceServers: b.join ? iceServers : undefined }
+  const result = { id: self.id, peers }
+  if (!turn) return { ...result, iceServers: b.join ? iceServers : undefined }
+  if (peers.length) Object.assign(result, turn(uid, self, b.turnExpires))
+  return result
 }
 
 // Resolve the session cookie before handling accounts, rooms or game actions.
@@ -385,7 +390,7 @@ async function api(b, req, res) {
     const room = getRoom(b.code)
     const seat = room.players.findIndex((p) => p && p.uid === uid && !p.bot)
     check(uid && (seat >= 0 || uid === room.host), 'Join the table to use voice chat.')
-    return voice(room, seat, b)
+    return voice(room, seat, uid, b)
   }
   if (typeof op === 'string' && op.startsWith('admin')) {
     const result = administration(uid, b)
