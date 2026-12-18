@@ -130,6 +130,12 @@ If no card can be played, choose one card to discard (Jokers last) or use **Disc
 
 Two players sit opposite. Three use consecutive sides and rotate the dealer after the last complete four-card deal. Both variants are individual races. In four-player games both partners must finish.
 
+## Computer players
+
+Bots use their own cards, the board, public hand sizes and the ranks played or discarded since the last shuffle. They weigh progress toward home, captures, threats and starting blocks. In four-player games they score both partners' positions and pass cards that can help their partner.
+
+The server compares up to six promising moves and projects up to two more plays from the same hand. Opponents can interrupt these plans. The search targets 8 ms per turn and uses the last completed comparison if time runs short. Move validation and replay generation take additional time. Existing games saved before card tracking was added start counting with the next play.
+
 ## Development
 
 Run `npm start` to listen on port 3000 with local data in ./data. HOST, PORT and DATA_DIR override these defaults. Run `npm test` for the engine and security tests. For the network tests, use a separate test database. Run these commands in one shell with port 31973 available.

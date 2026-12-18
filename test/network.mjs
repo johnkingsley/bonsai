@@ -241,5 +241,6 @@ if (server) {
   const demo = await host('create', { ...instant, seats: ['bot', 'bot'] })
   assert.equal(demo.me, -1)
   assert.equal(demo.game.exchange, 0)
+  assert.ok(!('played' in demo.game))
   console.log('Network checks passed for', code)
 }

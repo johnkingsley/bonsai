@@ -184,7 +184,7 @@ function view(r, uid, rev) {
   }
   if (room.host && r.g?.winner == null) room.recoverable = r.players.map((p) => guestSeat(p, r.host))
   if (r.g && (me >= 0 || room.host)) {
-    const { hands, deck, passes, ...state } = r.g
+    const { hands, deck, passes, played, ...state } = r.g
     const options = me >= 0 ? choices(r.g, me) : {}
     const hand = hands[me] ?? []
     room.game = {

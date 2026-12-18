@@ -1,6 +1,6 @@
 FROM node:24-alpine
 WORKDIR /app
-COPY LICENSE package.json game.js security.js server.js ./
+COPY LICENSE package.json game.js moves.js strategy.js security.js server.js ./
 COPY public ./public
 RUN mkdir /data && chown node:node /data
 USER node
