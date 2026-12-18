@@ -369,7 +369,8 @@ const colors = ['#b01038', '#245d9b', '#247450', '#8223b7']
 const names = ['Red', 'Blue', 'Green', 'Purple']
 const side = (i) => (room.n === 2 ? i * 2 : i)
 const color = (i) => colors[side(i)]
-const pawn = (id) => names[side(id >> 2)] + ' ' + ((id % 4) + 1)
+const pawnLetter = (id) => 'ABCD'[id % 4]
+const pawn = (id) => names[side(id >> 2)] + ' ' + pawnLetter(id)
 const cardName = (c) =>
   c >= 52
     ? 'Joker'
@@ -451,7 +452,7 @@ function board(p, step) {
   const dot = ([x, y], c = '#967c58', r = 6) =>
     `<circle cx="${x}" cy="${y}" r="${r}" stroke="${c}" fill="${c}" fill-opacity=".18"/>`
   let highlights = ''
-  let numbers = ''
+  let pawnLabels = ''
   const label = ([x, y], txt, c, size = 11) =>
     `<text x="${x}" y="${y + size * 0.33}" text-anchor="middle" fill="${c}" font-size="${size}" font-weight="bold">${esc(txt)}</text>`
   // Rotate the offsets with each side while keeping the numbers upright.
@@ -487,7 +488,7 @@ function board(p, step) {
       </marker></defs>`
     }
 
-    // Rotate the nest center, keeping slots 1–4 in reading order on every side.
+    // Rotate the nest center, keeping slots A–D in reading order on every side.
     const [nestX, nestY] = xy(365, 95)
     const nest = (k) => [nestX + (k % 2 ? 20 : -20), nestY + (k < 2 ? -20 : 20)]
     const lane = (k) => xy(230, 62 + 28 * k)
@@ -509,10 +510,10 @@ function board(p, step) {
       svg +=
         dot(loc, c, 10) +
         `<circle cx="${loc[0]}" cy="${loc[1]}" r="9.5" fill="${c}"/>`
-      numbers += label(loc, k + 1, 'white', 12)
+      pawnLabels += label(loc, pawnLetter(id), 'white', 12)
     }
   }
-  return svg + highlights + numbers + '</svg>'
+  return svg + highlights + pawnLabels + '</svg>'
 }
 
 // The invitation can be shared with the group. Recovery links belong to one seat.

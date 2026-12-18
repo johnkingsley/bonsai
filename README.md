@@ -113,7 +113,7 @@ For the Docker Compose plugin use `docker compose` in place of `docker-compose`.
 - Use **Copy invite**, **Email invite** or the device share sheet where supported. The host sends the message through their own app. There is no mail server or automated reminder. Keep the invitation private since anyone with it can take an open seat.
 - Guests open the invitation link or choose **Join with code** and enter the game code, then provide a display name. Use separate browser profiles to test multiple players.
 - Friends fill open seats in join order, skipping bots and the host’s seat. With four players, seats 1 and 3 are partners, as are seats 2 and 4. The host starts once everyone has joined. The time is a meeting time and allows an early start.
-- Select cards and confirm the exchange. On your turn select a playable card and choose a numbered pawn move. The preview updates the board before you confirm. For sevens, choose moves until all seven steps are allocated.
+- Select cards and confirm the exchange. On your turn select a playable card and choose a move for a pawn labeled A, B, C, or D. The preview updates the board before you confirm. For sevens, choose moves until all seven steps are allocated.
 
 ## Rejoin a game
 
