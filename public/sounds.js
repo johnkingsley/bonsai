@@ -7,23 +7,39 @@ const bellStart = gateStart + 4.34
 const winStart = bellStart + 2.3695
 export const fireworksDuration = 6
 const button = document.querySelector('#game-sound')
+const counting = document.querySelector('#counting')
 const active = new Set()
-let context, counts, effects, muted = false
+let context, counts, effects, muted = false, countMuted = false
 try {
   muted = localStorage.getItem('bonsai.gameMuted') === 'true'
+  countMuted = localStorage.getItem('bonsai.countMuted') === 'true'
 } catch {
   // Storage can be disabled in private browsing.
 }
 
-function silence() {
-  for (const source of active) source.stop()
-  active.clear()
+function silence(buffer) {
+  for (const source of active) {
+    if (buffer && source.buffer !== buffer) continue
+    source.stop()
+    active.delete(source)
+  }
+}
+
+function remember(key, value) {
+  try {
+    localStorage.setItem(key, String(value))
+  } catch {
+    // The toggles still work for this page.
+  }
 }
 
 function render() {
   if (button.disabled) return
   button.setAttribute('aria-pressed', String(!muted))
   button.title = muted ? 'Unmute game sounds' : 'Mute game sounds'
+  counting.disabled = muted
+  counting.setAttribute('aria-pressed', String(!muted && !countMuted))
+  counting.title = muted ? 'Game sounds muted' : countMuted ? 'Turn counting on' : 'Turn counting off'
 }
 
 function unlock() {
@@ -47,15 +63,17 @@ export async function prepareSounds() {
     counts = buffers[0]
     effects = buffers[1]
   } catch {
-    button.disabled = true
-    button.title = 'Game sounds unavailable'
-    button.setAttribute('aria-pressed', 'false')
+    for (const control of [button, counting]) {
+      control.disabled = true
+      control.title = 'Game sounds unavailable'
+      control.setAttribute('aria-pressed', 'false')
+    }
   }
 }
 
 export function setupSounds() {
   if (!button.hidden) return
-  button.hidden = false
+  button.hidden = counting.hidden = false
   render()
   prepareSounds()
   // Browsers may suspend playback until a user gesture, including after a
@@ -70,11 +88,13 @@ export function setupSounds() {
     if (muted) silence()
     else prepareSounds()
     render()
-    try {
-      localStorage.setItem('bonsai.gameMuted', String(muted))
-    } catch {
-      // The toggle still works for this page.
-    }
+    remember('bonsai.gameMuted', muted)
+  }
+  counting.onclick = () => {
+    countMuted = !countMuted
+    if (countMuted) silence(counts)
+    render()
+    remember('bonsai.countMuted', countMuted)
   }
 }
 
@@ -92,7 +112,7 @@ export function soundMove(hop, index, pawns) {
   if (hop.swap != null) return play(effects, 0, chimeDuration)
   if (hop.to === -1) return play(effects, gateStart, bellStart - gateStart)
   if (hop.to < 0) return
-  play(counts, index * countDuration, countDuration)
+  if (!countMuted) play(counts, index * countDuration, countDuration)
   // Every color enters home on 68. Later hops in that lane use 69–71.
   if (hop.to === 68) {
     // A split seven can switch to a partner, so check the moving pawn's color.

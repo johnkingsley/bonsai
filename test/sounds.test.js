@@ -5,6 +5,7 @@ import { advance } from '../moves.js'
 
 test('each hop plays a positive count, with separate block, swap and capture sounds', async (t) => {
   const button = { hidden: true, setAttribute() {} }
+  const counting = { hidden: true, setAttribute() {} }
   const playing = []
   const originalFetch = globalThis.fetch
   t.after(() => {
@@ -12,7 +13,7 @@ test('each hop plays a positive count, with separate block, swap and capture sou
     delete globalThis.document
     delete globalThis.AudioContext
   })
-  globalThis.document = { querySelector: () => button, addEventListener() {} }
+  globalThis.document = { querySelector: (selector) => selector === '#counting' ? counting : button, addEventListener() {} }
   globalThis.fetch = async (path) => new Response(readFileSync('public' + path))
   let resumes = 0
   globalThis.AudioContext = class {
@@ -86,6 +87,24 @@ test('each hop plays a positive count, with separate block, swap and capture sou
   assert.equal(clock(), 0)
   assert.ok(Math.abs(playing[2].offset - 9.75606) < 0.001)
   assert.equal(playing[2].duration, 6)
+
+  counting.onclick()
+  assert.ok(playing[0].source.stopped)
+  assert.ok(!playing[1].source.stopped && !playing[2].source.stopped)
+  playing.length = 0
+  soundMove({ to: 3 }, 0)
+  soundMove({ to: 4, hit: 0 }, 1)
+  soundMove({ id: 0, to: 68 }, 2, [68, -2, -2, -2])
+  assert.deepEqual(playing.map((p) => p.source.buffer.rate), [16000, 16000])
+  button.onclick()
+  assert.equal(counting.disabled, true)
+  button.onclick()
+  assert.equal(counting.disabled, false)
+  soundMove({ to: 5 }, 3)
+  assert.equal(playing.length, 2)
+  counting.onclick()
+  soundMove({ to: 6 }, 4)
+  assert.equal(playing.at(-1).offset, 4 * 0.56)
 })
 
 test('all 13 counts fit the hop intervals used for animation and bot scheduling', () => {

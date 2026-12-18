@@ -1052,6 +1052,13 @@ main.admin {
   stroke-linecap: round;
   stroke-linejoin: round;
 }
+#counting {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+#counting[aria-pressed=false] {
+  text-decoration: line-through;
+}
 #game-sound {
   margin-right: 6px;
 }
@@ -1110,7 +1117,7 @@ main.admin {
     display: block;
   }
 }
-@media (max-width: 480px) {
+@media (max-width: 540px) {
   nav:has(#voice:not([hidden])) .brand span {
     display: none;
   }
@@ -1121,7 +1128,7 @@ main.admin {
     gap: 2px;
   }
 }
-@media (max-width: 375px) {
+@media (max-width: 420px) {
   nav:has(#voice:not([hidden])) {
     width: calc(100% - 12px);
   }
@@ -1136,6 +1143,17 @@ main.admin {
   }
   nav:has(#voice:not([hidden])) #nav {
     gap: 0;
+  }
+}
+
+@media (max-width: 350px) {
+  #voice button,
+  #voice summary {
+    width: 30px;
+    min-height: 30px;
+  }
+  nav:has(#voice:not([hidden])) #nav :is(button:not([data-do=register]), .admin-link) {
+    width: 28px;
   }
 }
 
