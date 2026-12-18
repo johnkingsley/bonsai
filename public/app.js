@@ -646,9 +646,10 @@ async function replayMoves(view, plays, pawns) {
       if (next) update(next)
       else table()
       const winner = view.game.winner
-      if (view.n === 4 && winner != null && !document.hidden && !reducedMotion.matches) {
-        const nests = [winner, (winner + 2) % 4].map((seat) => ({
-          center: rotate([365, 95], viewSide(seat)),
+      if (winner != null && !document.hidden && !reducedMotion.matches) {
+        const winners = view.n === 4 ? [winner, (winner + 2) % 4] : [winner]
+        const nests = winners.map((seat) => ({
+          center: rotate([365, 95], viewSide(side(seat))),
           color: color(seat),
         }))
         fireworks($('.board-stage'), nests, reducedMotion)

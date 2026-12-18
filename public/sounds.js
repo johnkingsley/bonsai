@@ -125,7 +125,7 @@ export function soundMove(hop, index, pawns) {
 }
 
 // Run the visual clock from the same timeline as the recording. Muting
-// game sounds still allows the winning team to see the celebration.
+// game sounds still allows players to see the celebration.
 export function startFireworks() {
   if (muted || !effects || context.state !== 'running') {
     const start = performance.now()
