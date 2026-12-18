@@ -122,7 +122,7 @@ For the Docker Compose plugin use `docker compose` in place of `docker-compose`.
 ## Play
 
 - Sign in and choose **Play now** to open a four-seat lobby. **Schedule a game** asks for a date and time, then opens the same lobby. Use **Edit details** to change the game name, your display name or the scheduled time. Times appear in each visitor’s local time zone.
-- Choose **Invite** in the lobby or **Invite viewers** at the table. Use **Copy invite**, **Email invite** or the device share sheet to invite people. The link and game code stay the same when you edit the lobby. Send updated details yourself if plans change. There are no automatic reminders.
+- Choose **Invite** in the lobby or **Invite viewers** at the table. Guests can scan the QR code with a phone or tablet camera. The browser generates it locally from the invitation link. Open Bonsai at an address both devices can reach, since localhost only works on the host device. You can also use **Copy invite**, **Email invite** or the device share sheet to invite people. The link and game code stay the same when you edit the lobby. Send updated details yourself if plans change. There are no automatic reminders.
 - Guests open the link or choose **Join with code**, then enter a display name. Everyone joins as a viewer. Any number of viewers can watch the board, including after play starts. Keep the invitation private. Viewers have no hand, moves, text chat or voice chat, though a host who watches keeps both chat controls.
 - Only the host can change the player count or assign seats. Choose a viewer in a color’s menu to give them that seat. Choose another seated player to swap places. Choosing **Bot** or **Open seat** moves the person to Viewers. You can do this with your own seat too. Red and green play blue and purple in a four-player game. Two or three players play individually. Reducing the player count moves people in removed seats to Viewers.
 - Fill every seat with a player or bot and choose **Lock and start**. This locks the lineup and deals immediately, even for all-bot games. The scheduled time is a meeting time. Only the host starts the game.
@@ -167,6 +167,8 @@ The network tests use the local invitation command and check registration, expir
 ## License
 
 Bonsai’s code is licensed under the [MIT License](LICENSE).
+
+The browser includes [uqr](https://github.com/unjs/uqr) 0.1.2 under the MIT license. See [the bundled license](public/uqr.js).
 
 ### Sound credits
 

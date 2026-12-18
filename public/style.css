@@ -485,6 +485,19 @@ h3 {
   overflow-wrap: anywhere;
 }
 
+.invite-qr {
+  margin: 18px auto;
+  text-align: center;
+  font-weight: bold;
+}
+
+.invite-qr svg {
+  display: block;
+  width: min(220px, 100%, 36dvh);
+  margin: 0 auto 6px;
+  shape-rendering: crispEdges;
+}
+
 .panel .actions, .invite-link + .actions {
   margin: 18px 0;
 }

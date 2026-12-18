@@ -137,6 +137,7 @@ for (const [name, type] of Object.entries({
   'diagnostics.js': 'text/javascript',
   'voice.js': 'text/javascript',
   'app.js': 'text/javascript',
+  'uqr.js': 'text/javascript',
   'logo.svg': 'image/svg+xml',
 })) {
   files['/' + name] = [type, readFileSync('public/' + name)]

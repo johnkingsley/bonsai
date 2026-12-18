@@ -618,9 +618,14 @@ function invitation() {
   return { link, message }
 }
 
-function showInvitation() {
+async function showInvitation() {
+  const local = /^(localhost|127\..*|\[::1\]|0\.0\.0\.0)$/.test(location.hostname)
   const { link, message } = invitation()
   show(room.game ? 'Invite viewers' : 'Invite players and viewers', `
+    <figure class="invite-qr">
+      <figcaption>${room.game ? 'Scan to watch' : 'Scan to join'}</figcaption>
+    </figure>
+    ${local ? '<small>This link only works on this device. To invite a phone or tablet, open Bonsai using a web address both devices can reach.</small>' : ''}
     <p>Game code <b>${room.code}</b> · No account needed</p>
     <input class="invite-link" readonly aria-label="Invitation link" value="${link}" />
     <div class="actions">
@@ -629,6 +634,14 @@ function showInvitation() {
       ${navigator.share ? button('share', 'Share') : ''}
     </div>
   `)
+  const figure = $('.invite-qr')
+  try {
+    const { renderSVG } = await import('./uqr.js')
+    figure.insertAdjacentHTML('afterbegin', renderSVG(link, { border: 4, ecc: 'M' }))
+  } catch {
+    // The link and sharing actions still work if the QR module fails to load.
+    figure.remove()
+  }
 }
 
 function recoveryControl() {
