@@ -84,6 +84,7 @@ function start(room, api, toast) {
   }
 
   function close(peer) {
+    if (peer.player) peer.player.srcObject = null
     peer.source?.disconnect()
     peer.pc?.close()
     if (peers.get(peer.id) === peer) peers.delete(peer.id)
@@ -148,7 +149,14 @@ function start(room, api, toast) {
     pc.onconnectionstatechange = render
     pc.ontrack = ({ track }) => {
       if (pc.signalingState === 'closed' || track.kind !== 'audio') return
-      peer.source = context.createMediaStreamSource(new MediaStream([track]))
+      const stream = new MediaStream([track])
+      // Chromium needs a media element to start decoding incoming WebRTC
+      // audio. Keep it silent so the Web Audio mixer is the only audible path.
+      peer.player = new Audio()
+      peer.player.muted = true
+      peer.player.srcObject = stream
+      peer.player.autoplay = true
+      peer.source = context.createMediaStreamSource(stream)
       peer.source.connect(output)
     }
     if (offer) await pc.setRemoteDescription({ type: 'offer', sdp: offer.sdp })
