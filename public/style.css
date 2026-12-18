@@ -510,6 +510,14 @@ h3 {
   background: #eef6dc;
 }
 
+.discard-options span {
+  flex: 1 0 100px;
+}
+
+.discard-options + button {
+  margin-top: 10px;
+}
+
 .choices button {
   padding: 0 10px;
   font-size: 14px;

@@ -757,11 +757,11 @@ function table() {
           : ''}
         ${g.canDiscardAll
           ? /* HTML */ `
-              <p>
-                No moves available. Pick one card to discard, or discard all and sit out until the
-                next deal.
-              </p>
-              ${button('discardAll', 'Discard all (' + g.hand.length + ')', '', 'outline')}
+              <p>No moves available. If you discard all, you’ll sit out until the next deal.</p>
+              <div class="actions discard-options">
+                ${button('discardAll', 'Discard all (' + g.hand.length + ')', '', 'outline')}
+                <span>or choose a card to discard.</span>
+              </div>
             `
           : ''}
         ${me >= 0 && !won && !g.hand.length
