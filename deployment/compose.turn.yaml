@@ -3,6 +3,7 @@ services:
   bonsai:
     environment:
       TURN_HOST: ${TURN_HOST:?Set TURN_HOST in .env}
+      TURN_PORT: "${TURN_PORT:-3478}"
       TURN_SECRET_FILE: /run/turn-secret
       ICE_SERVERS: "[]"
     volumes:
@@ -22,8 +23,8 @@ services:
       - ./.turn/secret:/run/turn-secret:ro
       - ./.turn/tls:/run/tls:ro
     ports:
-      - "${TURN_IP}:3478:3478/udp"
-      - "${TURN_IP}:3478:3478/tcp"
+      - "${TURN_IP}:${TURN_PORT:-3478}:3478/udp"
+      - "${TURN_IP}:${TURN_PORT:-3478}:3478/tcp"
       - "${TURN_IP}:5349:5349/tcp"
       - "${TURN_IP}:49160-49259:49160-49259/udp"
     networks: [turn-public]

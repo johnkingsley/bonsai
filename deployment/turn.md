@@ -24,6 +24,8 @@ TURN_HOST=turn.example.org
 TURN_IP=203.0.113.10
 ```
 
+If another service uses port 3478, check an alternative with `ss -lntup 'sport = :3479'`. If both TCP and UDP are free, set `TURN_PORT=3479` in .env. Compose publishes that port for both protocols and Bonsai advertises it to browsers. Coturn still listens on 3478 inside Docker. Keep the TLS and media ports unchanged.
+
 ## Provision files and enable
 
 The root-only .turn directory protects the shared secret on the host. Both unprivileged containers read it through individual read-only file mounts. Keep the directory at mode 0700. Never put the key in Git, .env, ICE_SERVERS or command arguments. The TLS key is mounted only in Coturn.
@@ -49,10 +51,10 @@ touch .turn/enabled
 deployment/compose config -q && deployment/compose build
 ```
 
-After a successful build, replace the existing application container. This preserves the database volume and works with standalone Compose 1.29.
+After a successful build, replace both containers, including any left by a failed start. This preserves the database volume and works with standalone Compose 1.29.
 
 ```sh
-deployment/compose stop bonsai && deployment/compose rm -f bonsai
+deployment/compose stop bonsai turn && deployment/compose rm -f bonsai turn
 deployment/compose up -d
 deployment/compose ps
 deployment/compose logs --tail=60 turn
@@ -60,7 +62,7 @@ deployment/compose logs --tail=60 turn
 
 ## Firewall and verification
 
-Allow inbound UDP and TCP 3478, TCP 5349 for TLS, and UDP 49160–49259 for media. Apply the policy at the VPS provider and in Docker's forwarding path. [Docker publishing](https://docs.docker.com/engine/network/packet-filtering-firewalls/) can bypass host INPUT rules. Leave port 3000 on loopback. Keep administration ports closed. TURN traffic goes directly to Coturn. Apache and its Fail2ban jail only protect the web app.
+Allow inbound UDP and TCP on TURN_PORT (default 3478), TCP 5349 for TLS, and UDP 49160–49259 for media. Apply the policy at the VPS provider and in Docker's forwarding path. [Docker publishing](https://docs.docker.com/engine/network/packet-filtering-firewalls/) can bypass host INPUT rules. Leave port 3000 on loopback. Keep administration ports closed. TURN traffic goes directly to Coturn. Apache and its Fail2ban jail only protect the web app.
 
 From another network check the certificate with `openssl s_client -connect turn.example.org:5349 -servername turn.example.org -verify_hostname turn.example.org -verify_return_error </dev/null`. Join one table from two networks and enable voice on both. Check about:webrtc or chrome://webrtc-internals for relay candidates. On a network where direct connections fail, confirm a selected relay pair and two-way audio. Keep the call open through renewal and try reconnecting after ten minutes.
 

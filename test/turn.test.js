@@ -17,6 +17,15 @@ test('TURN fails closed on partial configuration and signs renewable credentials
   const key = 'ab'.repeat(32)
   writeFileSync(env.TURN_SECRET_FILE, key + '\n')
   assert.throws(() => configureTurn({ ...env, TURN_HOST: 'example.org/path' }))
+  for (const port of ['0', '65536', '5349', '49160', '49259', '3479/udp']) {
+    assert.throws(() => configureTurn({ ...env, TURN_PORT: port }), /TURN_PORT/)
+  }
+  const custom = configureTurn({ ...env, TURN_PORT: '3479' })
+  assert.deepEqual(custom('guest', {}).iceServers[0].urls, [
+    'turn:turn.example.org:3479?transport=udp',
+    'turn:turn.example.org:3479?transport=tcp',
+    'turns:turn.example.org:5349?transport=tcp',
+  ])
   const issue = configureTurn(env)
   const session = {}
   const uid = 'alice@example.org'
