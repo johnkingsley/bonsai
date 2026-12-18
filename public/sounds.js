@@ -1,0 +1,117 @@
+// counts.wav keeps all 13 numbers at their original speaking speed.
+// moves.wav starts with the swap and capture chimes, each 400 ms long.
+const countDuration = 0.56
+const chimeDuration = 0.4
+const gateStart = 2 * chimeDuration
+const bellStart = gateStart + 4.34
+const winStart = bellStart + 2.3695
+export const fireworksDuration = 6
+const button = document.querySelector('#game-sound')
+const active = new Set()
+let context, counts, effects, muted = false
+try {
+  muted = localStorage.getItem('bonsai.gameMuted') === 'true'
+} catch {
+  // Storage can be disabled in private browsing.
+}
+
+function silence() {
+  for (const source of active) source.stop()
+  active.clear()
+}
+
+function render() {
+  if (button.disabled) return
+  button.setAttribute('aria-pressed', String(!muted))
+  button.title = muted ? 'Unmute game sounds' : 'Mute game sounds'
+}
+
+function unlock() {
+  if (!muted && context && context.state !== 'running') context.resume().catch(() => {})
+}
+
+// Start the audio context synchronously during the click that opens the game.
+// Fetch and decode in parallel with the request for the table.
+export async function prepareSounds() {
+  if (muted) return
+  if (context) return unlock()
+  try {
+    context = new AudioContext()
+    unlock()
+    async function load(path) {
+      const response = await fetch(path)
+      if (!response.ok) throw Error()
+      return context.decodeAudioData(await response.arrayBuffer())
+    }
+    const buffers = await Promise.all([load('/counts.wav'), load('/moves.wav')])
+    counts = buffers[0]
+    effects = buffers[1]
+  } catch {
+    button.disabled = true
+    button.title = 'Game sounds unavailable'
+    button.setAttribute('aria-pressed', 'false')
+  }
+}
+
+export function setupSounds() {
+  if (!button.hidden) return
+  button.hidden = false
+  render()
+  prepareSounds()
+  // Browsers may suspend playback until a user gesture, including after a
+  // background tab returns. Never replay missed steps when audio resumes.
+  document.addEventListener('click', unlock, true)
+  document.addEventListener('keydown', unlock, true)
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) silence()
+  })
+  button.onclick = () => {
+    muted = !muted
+    if (muted) silence()
+    else prepareSounds()
+    render()
+    try {
+      localStorage.setItem('bonsai.gameMuted', String(muted))
+    } catch {
+      // The toggle still works for this page.
+    }
+  }
+}
+
+function play(buffer, offset, duration, delay = 0) {
+  const source = context.createBufferSource()
+  source.buffer = buffer
+  source.connect(context.destination)
+  source.onended = () => active.delete(source)
+  active.add(source)
+  source.start(context.currentTime + delay, offset, duration)
+}
+
+export function soundMove(hop, index, pawns) {
+  if (muted || !effects || context.state !== 'running' || document.hidden) return
+  if (hop.swap != null) return play(effects, 0, chimeDuration)
+  if (hop.to === -1) return play(effects, gateStart, bellStart - gateStart)
+  if (hop.to < 0) return
+  play(counts, index * countDuration, countDuration)
+  // Every color enters home on 68. Later hops in that lane use 69–71.
+  if (hop.to === 68) {
+    // A split seven can switch to a partner, so check the moving pawn's color.
+    const first = Math.floor(hop.id / 4) * 4
+    const full = pawns.slice(first, first + 4).every((pos) => pos >= 68)
+    if (full) play(effects, winStart, effects.duration - fireworksDuration - winStart)
+    else play(effects, bellStart, winStart - bellStart)
+  }
+  if (hop.hit != null) play(effects, chimeDuration, chimeDuration, 0.46)
+}
+
+// Run the visual clock from the same timeline as the recording. Muting
+// game sounds still allows the winning team to see the celebration.
+export function startFireworks() {
+  if (muted || !effects || context.state !== 'running') {
+    const start = performance.now()
+    return () => (performance.now() - start) / 1000
+  }
+  const start = context.currentTime
+  play(effects, effects.duration - fireworksDuration, fireworksDuration)
+  return () => context.currentTime - start
+}

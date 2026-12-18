@@ -335,6 +335,33 @@ dialog p,
   color: #48584d;
 }
 
+/* Only the rules scroll, keeping the help title and close button in view. */
+dialog[open]:has(article),
+#content:has(> article) {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+#content > article {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-right: 8px;
+}
+
+.sound-credits {
+  font-size: 0.6875rem;
+  overflow-wrap: anywhere;
+}
+
+.sound-credits h3 {
+  font-size: 0.875rem;
+}
+
+.sound-credits p {
+  margin: 6px 0;
+}
+
 .close {
   position: absolute;
   top: 15px;
@@ -439,6 +466,18 @@ h3 {
   gap: 32px;
   align-items: start;
   padding: 32px 0;
+}
+
+.board-stage {
+  position: relative;
+}
+
+.board-stage canvas {
+  position: absolute;
+  inset: 5px;
+  width: calc(100% - 10px);
+  height: calc(100% - 10px);
+  pointer-events: none;
 }
 
 .board {
@@ -983,13 +1022,14 @@ main.admin {
   }
 }
 
-/* Voice controls stay in the header while the board redraws. */
+/* Audio controls stay in the header while the board redraws. */
 #voice:not([hidden]) {
   display: flex;
   align-items: center;
   gap: 5px;
   position: relative;
 }
+#game-sound[aria-pressed=true] .slash,
 #voice [hidden] {
   display: none;
 }
@@ -1011,6 +1051,9 @@ main.admin {
   stroke-width: 2;
   stroke-linecap: round;
   stroke-linejoin: round;
+}
+#game-sound {
+  margin-right: 6px;
 }
 #voice summary::-webkit-details-marker {
   display: none;
@@ -1048,7 +1091,7 @@ main.admin {
 }
 
 /* Collapse navigation labels only in rooms with audio controls. */
-@media (max-width: 760px) {
+@media (max-width: 850px) {
   nav:has(#voice:not([hidden])) #nav {
     gap: 4px;
   }
@@ -1078,7 +1121,19 @@ main.admin {
     gap: 2px;
   }
 }
-@media (max-width: 340px) {
+@media (max-width: 375px) {
+  nav:has(#voice:not([hidden])) {
+    width: calc(100% - 12px);
+  }
+  nav:has(#voice:not([hidden])) #nav :is(button:not([data-do=register]), .admin-link) {
+    width: 31px;
+  }
+  nav:has(#voice:not([hidden])) .brand img {
+    width: 26px;
+  }
+  #game-sound {
+    margin-right: 0;
+  }
   nav:has(#voice:not([hidden])) #nav {
     gap: 0;
   }

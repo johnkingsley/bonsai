@@ -42,9 +42,15 @@ Run a single instance with a persistent volume mounted at /data. Back up that vo
 
 In the lobby or during play, type up to 160 characters below the header and press Enter or tap the send icon. Each message shows the sender’s name on a bubble matching their board color. A host watching without a seat has a black bubble. Messages drift down the screen and fade after eight seconds. With reduced motion enabled, they fade in place. The server keeps recent messages in memory for delivery for ten seconds and saves no chat history.
 
+## Game sounds
+
+The music-note button mutes or restores game sounds independently of voice chat. Your browser remembers the setting. The game says each number when the pawn lands, counting up from one even on backward moves. Ordinary hops are 560 ms apart, with a little extra time for captures. Split sevens count through all seven hops. A gate closes when a pawn lands on its starting block after leaving the nest. A bell rings when a pawn enters its home lane. The fourth pawn plays a victory sound instead, even if its teammate is still playing. When a team wins, fireworks burst over both teammates’ nests for six seconds. Muting the game silences the fireworks while keeping the display. A rising chime signals a swap and a falling chime follows a captured pawn back to its nest.
+
+Some browsers require a tap or keypress before sound can play. Hidden tabs and reduced-motion mode skip move animations and their sounds. The spoken numbers use locally stored clips generated with Kokoro’s Heart voice. No speech service or microphone access is needed.
+
 ## Voice chat
 
-Seated players and the host can select the headphones icon in the header to join audio with their microphone off. The microphone icon controls what others hear and releases the microphone when switched off. The speaker icon controls incoming audio. Select the people icon to see who’s connected or the red handset to leave audio without leaving the game. Joining from another tab takes over the same seat’s audio session.
+Seated players and the host can select the headphones icon in the header to join audio with their microphone off. The microphone icon controls what others hear and releases the microphone when switched off. The speaker icon mutes or restores incoming voices. Select the people icon to see who’s connected or the red handset to leave audio without leaving the game. Joining from another tab takes over the same seat’s audio session.
 
 Use HTTPS or localhost for microphone access. Browsers exchange audio directly over WebRTC, which can reveal network addresses to other participants. Bonsai keeps connection details temporarily in server memory and does not record audio.
 
@@ -155,4 +161,22 @@ The network tests use the local invitation command and check registration, expir
 
 ## License
 
-Bonsai is licensed under the [MIT License](LICENSE).
+Bonsai’s code is licensed under the [MIT License](LICENSE).
+
+### Sound credits
+
+big-gate-close.wav by newagesoup -- https://freesound.org/s/339369/ -- License: Attribution 4.0
+
+The [original recording](sounds/339369__newagesoup__big-gate-close.wav) and its use in `public/moves.wav` are covered by [Creative Commons Attribution 4.0](https://creativecommons.org/licenses/by/4.0/). The game copy removes 160 ms of leading silence, reduces the level and converts the recording to 16 kHz mono.
+
+BELLHand-Samsung Galaxy Smartphone, CU_Desk, Winning Signal_Nicholas Judy_TDC by designerschoice -- https://freesound.org/s/804776/ -- License: Attribution 4.0
+
+The [original bell recording](sounds/804776__designerschoice__bellhand-samsung-galaxy-smartphone-cu_desk-winning-signal_nicholas-judy_tdc.wav) is licensed under [Creative Commons Attribution 4.0](https://creativecommons.org/licenses/by/4.0/). The game copy in `public/moves.wav` is converted to 16 kHz mono.
+
+win.mp3 by David819 -- https://freesound.org/s/668436/ -- License: Creative Commons 0
+
+The [original victory sound](sounds/668436__david819__win.mp3) is available under [CC0](https://creativecommons.org/publicdomain/zero/1.0/). The game copy in `public/moves.wav` is quieter and converted to 16 kHz mono.
+
+fireworks_city-periphery_2016.wav by matucha -- https://freesound.org/s/332148/ -- License: Attribution 4.0
+
+The [fireworks recording](https://freesound.org/s/332148/) is licensed under [Creative Commons Attribution 4.0](https://creativecommons.org/licenses/by/4.0/). The game uses a six-second excerpt starting at 59.65 seconds, converted to 16 kHz mono with short fades.

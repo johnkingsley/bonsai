@@ -1,3 +1,5 @@
+import { prepareSounds, setupSounds, soundMove } from './sounds.js'
+import { fireworks } from './fireworks.js'
 import { setupVoice } from './voice.js'
 
 // Browser client. The startup code at the end loads the homepage or a room.
@@ -59,7 +61,7 @@ let home,
   selected = [],
   prefix = [],
   busy = false
-const code = new URLSearchParams(location.search).get('game')
+let code = new URLSearchParams(location.search).get('game')
 // Keep registration secrets out of HTTP request URLs and remove them from browser history.
 let invite = location.hash.match(/^#register=([\w-]{32})$/)?.[1]
 if (invite) history.replaceState(null, '', location.pathname + location.search)
@@ -113,7 +115,7 @@ function welcome() {
     )
     .map(
       (r) => /* HTML */ `
-        <a class="row" href="${url(r.code)}">
+        <a class="row" href="${url(r.code)}" ${r.status === 'Playing' ? 'data-resume' : ''}>
           <div>
             <strong>${esc(r.name)}</strong>
             <small>${when(r.time)} · ${r.count}/${r.n} players</small>
@@ -319,7 +321,7 @@ function rules() {
   show(
     'How to play',
     /* HTML */ `
-      <article>
+      <article tabindex="0" aria-label="Game rules and sound credits">
         <h3>Race home</h3>
         <p>
           Get all four pawns home. With four players, opposite seats are partners and both must
@@ -341,7 +343,7 @@ function rules() {
           remaining cards and sit out until the next deal.
         </p>
         <p>
-          Occupied starts block passage. Skip empty starts when counting. Landing on any pawn sends
+          A black gate marks a blocked start. Skip empty starts when counting. Landing on any pawn sends
           it back to its nest. Enter your own home by exact count. Home pawns are safe and cannot be
           jumped.
         </p>
@@ -359,6 +361,29 @@ function rules() {
           <b>Jack</b>
           moves eleven or swaps with a different color on the track. Starts and homes are protected.
         </p>
+        <footer class="sound-credits">
+          <h3>Sound credits</h3>
+          <p>
+            <a href="https://freesound.org/s/339369/" target="_blank" rel="noopener">big-gate-close.wav</a>
+            by newagesoup · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>.
+            Trimmed leading silence, lowered the volume and converted to 16 kHz mono.
+          </p>
+          <p>
+            <a href="https://freesound.org/s/804776/" target="_blank" rel="noopener">BELLHand-Samsung Galaxy Smartphone, CU_Desk, Winning Signal_Nicholas Judy_TDC</a>
+            by designerschoice · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>.
+            Converted to 16 kHz mono.
+          </p>
+          <p>
+            <a href="https://freesound.org/s/668436/" target="_blank" rel="noopener">win.mp3</a>
+            by David819 · <a href="https://creativecommons.org/publicdomain/zero/1.0/" target="_blank" rel="noopener">Creative Commons 0</a>.
+            Lowered the volume and converted to 16 kHz mono.
+          </p>
+          <p>
+            <a href="https://freesound.org/s/332148/" target="_blank" rel="noopener">fireworks_city-periphery_2016.wav</a>
+            by matucha · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>.
+            Six-second excerpt with fades, converted to 16 kHz mono.
+          </p>
+        </footer>
       </article>
     `
   )
@@ -500,6 +525,12 @@ function board(p, preview, last = room.game.history[0]) {
     svg += dot(xy(290, 30), c, 9) + label(xy(290, 30), '★', c)
     if (!active) continue
 
+    // The approach from hole 17 to the start runs from (230,30) to (290,30).
+    const blocked = p.slice(j * 4, j * 4 + 4).includes(-1)
+    svg += `<rect data-gate="${j}" x="257" y="17" width="6" height="26" rx="2"
+      fill="black" transform="rotate(${viewSide(i) * 90} 230 230)"
+      visibility="${blocked ? 'visible' : 'hidden'}"/>`
+
     if (preview.length) {
       svg += `<defs><marker id="arrow-${i}" markerUnits="userSpaceOnUse" orient="auto"
         markerWidth="9" markerHeight="9" refX="9" refY="4.5">
@@ -540,7 +571,7 @@ function board(p, preview, last = room.game.history[0]) {
 
 // Move the whole labeled pawn above the other pieces. The shadow stays on
 // the board while the disc rises, grows slightly and settles into its hole.
-function flight(svg, id, from, to, duration, swap = false, delay = 0) {
+function flight(svg, id, from, to, duration, { swap = false, delay = 0 } = {}) {
   const piece = svg.querySelector(`[data-pawn="${id}"]`)
   svg.append(piece)
   const [x, y] = pawnPoint(id, from)
@@ -553,8 +584,7 @@ function flight(svg, id, from, to, duration, swap = false, delay = 0) {
   const height = swap ? 16 : distance > 45 ? 20 : 9
   const clamp = (v) => Math.max(15, Math.min(445, v))
   const frames = Array.from({ length: 33 }, (_, i) => {
-    // Hold the landing for the last part of each hop.
-    const t = Math.min(1, i / (swap ? 32 : 27))
+    const t = i / 32
     const lift = 4 * t * (1 - t)
     const u = t * t * (3 - 2 * t)
     const px = clamp(x + dx * u - dy / distance * bend * lift)
@@ -577,21 +607,34 @@ async function replayMoves(view, plays, pawns) {
       if (play.i === view.me && svg.clientHeight <= innerHeight) {
         svg.scrollIntoView({ block: 'nearest' })
       }
-      for (const { id, to, hit, swap, duration } of play.motion) {
+      for (const [index, hop] of play.motion.entries()) {
         if (document.hidden || room !== view || reducedMotion.matches) return
+        const { id, to, hit, swap, duration } = hop
         const from = pawns[id]
-        const travel = hit == null ? duration : duration * 0.58
-        const flights = [flight(svg, id, from, to, travel, swap != null)]
+        const counted = swap == null && to >= 0
+        // Land early enough to hear the number while the pawn is stationary.
+        // Keep the full hop interval, including the longer capture animation.
+        const travel = counted ? 160 : duration
+        const gate = (from === -1 || to === -1) && svg.querySelector(`[data-gate="${id >> 2}"]`)
+        if (from === -1) gate.setAttribute('visibility', 'hidden')
+        const landing = flight(svg, id, from, to, travel, { swap: swap != null })
+        const flights = []
         pawns[id] = to
         if (swap != null) {
-          flights.push(flight(svg, swap, to, from, duration, true))
+          soundMove(hop, index, pawns)
+          flights.push(flight(svg, swap, to, from, duration, { swap: true }))
           pawns[swap] = from
         }
         if (hit != null) {
-          const delay = duration / 3
-          flights.push(flight(svg, hit, to, -2, duration - delay, false, delay))
+          flights.push(flight(svg, hit, to, -2, duration - travel, { delay: travel }))
           pawns[hit] = -2
+        } else if (counted) {
+          flights.push(new Promise((resolve) => setTimeout(resolve, duration)))
         }
+        await landing
+        const leavingNest = from === -2 && to === -1
+        if (leavingNest) gate.setAttribute('visibility', 'visible')
+        if ((counted || leavingNest) && room === view && !reducedMotion.matches) soundMove(hop, index, pawns)
         await Promise.all(flights)
       }
       if (room !== view) return
@@ -602,6 +645,14 @@ async function replayMoves(view, plays, pawns) {
       playback = null
       if (next) update(next)
       else table()
+      const winner = view.game.winner
+      if (view.n === 4 && winner != null && !document.hidden && !reducedMotion.matches) {
+        const nests = [winner, (winner + 2) % 4].map((seat) => ({
+          center: rotate([365, 95], viewSide(seat)),
+          color: color(seat),
+        }))
+        fireworks($('.board-stage'), nests, reducedMotion)
+      }
     }
   }
 }
@@ -807,7 +858,7 @@ function table(replay) {
   main.innerHTML = /* HTML */ `
     <div class="table">
       <div>
-        ${board(replay?.pawns ?? g.pawns, preview, replay?.play)}
+        <div class="board-stage">${board(replay?.pawns ?? g.pawns, preview, replay?.play)}</div>
         <div class="card-rules">
           <div>King (13), Ace (1), or Joker (0) = get out or move</div>
           <div>Jack = 11 or switch</div>
@@ -976,6 +1027,7 @@ function update(r) {
   displayChat(r.chat)
   if (r.same) return
   setupVoice(r, api, toast)
+  if (r.game) setupSounds()
   // Keep polling chat and the room while a play runs. Only the latest view
   // is needed because its history contains the intervening moves.
   if (playback && r.game) {
@@ -1026,6 +1078,32 @@ async function run(fn) {
   }
 }
 
+// Keep the audio context unlocked by Start game or Resume game alive.
+// A host watching bots may never interact with the page again.
+function enterGame(r) {
+  modal.close()
+  code = r.code
+  history.pushState(null, '', url(code))
+  window.addEventListener('popstate', () => {
+    if (new URLSearchParams(location.search).get('game') !== code) location.reload()
+  })
+  welcome()
+  update(r)
+  window.scrollTo(0, 0)
+  setTimeout(poll, 1100)
+}
+
+main.addEventListener('click', (e) => {
+  const link = e.target.closest('a[data-resume]')
+  if (!link || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return
+  e.preventDefault()
+  run(async () => {
+    prepareSounds()
+    const game = new URL(link.href).searchParams.get('game')
+    enterGame(await api('view', { code: game }))
+  })
+})
+
 // Listen on document because rendering replaces the forms and buttons.
 document.addEventListener('submit', (e) => {
   e.preventDefault()
@@ -1038,14 +1116,17 @@ document.addEventListener('submit', (e) => {
       await api('view', { code: c })
       location.href = url(c)
     } else if (op === 'create') {
+      const seats = data.time ? undefined : fields.getAll('seat')
+      if (seats && !seats.includes('friend')) prepareSounds()
       const r = await api(op, {
         title: data.title,
         name: data.name,
         n: +data.n,
         time: data.time ? new Date(data.time).getTime() : null,
-        seats: data.time ? undefined : fields.getAll('seat'),
+        seats,
       })
-      location.href = url(r.code)
+      if (!r.game) return location.assign(url(r.code))
+      enterGame(r)
     } else if (op === 'join') update(await api(op, data))
     else {
       if (op === 'register') data.invite = data.invite.trim().split('#register=').at(-1)

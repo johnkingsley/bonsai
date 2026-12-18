@@ -46,7 +46,7 @@ export function advance(g, p, id, steps, sweep, motion) {
         q[hit] = -2
       }
     }
-    motion?.push({ id, to: pos, hit, duration: hit == null ? 380 : 660 })
+    motion?.push({ id, to: pos, hit, duration: hit == null ? 560 : 660 })
   }
   q[id] = pos
   return q

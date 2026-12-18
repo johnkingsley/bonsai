@@ -62,12 +62,12 @@ function start(room, api, toast) {
   listeners.hidden = mic.hidden = sound.hidden = leave.hidden = false
   leave.onclick = () => stop()
   window.addEventListener('pagehide', stop)
-  context.resume().catch(() => toast('Tap Sound to enable playback.'))
+  context.resume().catch(() => toast('Tap the speaker to hear voice chat.'))
 
   function render() {
     if (stopped) return
     toggle(mic, !!track, 'Microphone', 'M9 5a3 3 0 016 0v6a3 3 0 01-6 0zM5 10v1a7 7 0 0014 0v-1M12 18v4M9 22h6')
-    toggle(sound, !!output.gain.value, 'Sound', 'M3 9h4l5-4v14l-5-4H3zM16 8q4 4 0 8M19 5q7 7 0 14')
+    toggle(sound, !!output.gain.value, 'Voice chat playback', 'M3 9h4l5-4v14l-5-4H3zM16 8q4 4 0 8M19 5q7 7 0 14')
     const labels = []
     for (const peer of peers.values()) {
       const state = peer.pc?.connectionState
