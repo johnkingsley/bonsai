@@ -249,19 +249,44 @@ function summary({ code, name, time, n, players, g }) {
   }
 }
 
+// Visible tabs poll every 1.1 seconds. Keep presence separate from game revisions
+// so arrivals and departures never interrupt a move or require a database write.
+const watching = new Map()
+setInterval(() => {
+  const now = Date.now()
+  for (const [code, viewers] of watching) {
+    for (const [uid, expires] of viewers) {
+      if (expires <= now) viewers.delete(uid)
+    }
+    if (!viewers.size) watching.delete(code)
+  }
+}, 10000).unref()
+
 // Send only the requesting player’s hand and legal moves. The deck, other hands
 // and private exchange selections stay on the server.
 function view(r, uid, rev) {
   const me = r.players.findIndex((x) => x?.uid === uid)
-  if (rev === r.rev) return { same: true }
+  const viewer = r.viewers.findIndex((p) => p.uid === uid)
+  const now = Date.now()
+  if (viewer >= 0) {
+    if (!watching.has(r.code)) watching.set(r.code, new Map())
+    watching.get(r.code).set(uid, now + 10000)
+  }
+  const result = {}
+  if (r.g && uid === r.host && r.g.winner == null) {
+    const seen = watching.get(r.code)
+    result.activeViewers = r.viewers.filter((p) => seen?.get(p.uid) > now)
+      .map((p) => p.name + (p.uid === uid ? ' (you)' : ''))
+  }
+  if (rev === r.rev) return { same: true, ...result }
   const room = {
     ...summary(r),
+    ...result,
     me,
     rev: r.rev,
     host: uid === r.host,
     players: r.players.map((x) => x?.name ?? null),
   }
-  const viewer = r.viewers.findIndex((p) => p.uid === uid)
   room.joined = me >= 0 || viewer >= 0 || room.host
   if (!r.g) {
     room.scheduled = r.scheduled

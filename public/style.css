@@ -901,6 +901,11 @@ dialog .actions button {
   padding-top: 8px;
 }
 
+.controls .watching {
+  max-height: 8rem;
+  overflow-y: auto;
+}
+
 /* Administration uses the same paper, ink and controls as the game lobby. */
 .admin-link {
   font:

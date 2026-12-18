@@ -821,6 +821,10 @@ function paths() {
     .filter((o) => prefix.every((d, i) => o.steps[i] && describe(o.steps[i]) === d))
 }
 
+function viewerSummary(viewers) {
+  return viewers.length ? 'Watching (' + viewers.length + ') · ' + viewers.join(', ') : 'No viewers yet'
+}
+
 // Render the board, hand and controls for the current phase of play.
 function table(replay) {
   const r = room,
@@ -952,7 +956,10 @@ function table(replay) {
             `
           )
           .join('') || '<small>No cards played yet</small>'}
-        ${r.host && !won ? button('invite', 'Invite viewers', 'people', 'plain guest-help') : ''}
+        ${r.host && !won ? `
+          ${button('invite', 'Invite viewers', 'people', 'plain guest-help')}
+          <small class="watching">${esc(viewerSummary(r.activeViewers))}</small>
+        ` : ''}
         ${recoveryControl()}
       </div>
     </div>
@@ -1033,7 +1040,15 @@ function update(r) {
     if (chat.hidden) messages.replaceChildren()
   }
   displayChat(r.chat)
-  if (r.same) return
+  if (r.same) {
+    if (r.activeViewers) {
+      room.activeViewers = r.activeViewers
+      const list = $('.watching')
+      const summary = viewerSummary(r.activeViewers)
+      if (list && list.textContent !== summary) list.textContent = summary
+    }
+    return
+  }
   setupVoice(r, api, toast)
   if (r.game) setupSounds()
   // Keep polling chat and the room while a play runs. Only the latest view
