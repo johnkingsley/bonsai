@@ -680,6 +680,8 @@ function table() {
     won = g.winner != null
   const playing = !won && !g.exchange && me === g.turn
   const passing = me >= 0 && !won && g.exchange && !g.passed[me]
+  const prompt = playing ? 'Your turn' : passing ? 'Pass cards' : ''
+  document.title = prompt ? prompt + ' · Bonsai' : 'Bonsai · Online card game'
   const title = won
     ? (r.n === 4 ? 'Team ' + ((g.winner % 2) + 1) : esc(r.players[g.winner])) + ' wins!'
     : g.exchange
@@ -692,7 +694,7 @@ function table() {
           esc(r.players[(me + (r.n === 4 ? 2 : 1)) % r.n])
         : 'Waiting for exchanges…'
       : playing
-        ? 'Your turn'
+        ? prompt
         : esc(r.players[g.turn]) + '’s turn'
   const opts = paths(),
     steps = opts[0]?.steps || [],
@@ -738,7 +740,7 @@ function table() {
             .join('')}
         </div>
         ${me < 0 ? '<small>Watching as host</small>' : ''}
-        <h2>${title}</h2>
+        <h2 class="${prompt ? 'turn-highlight' : ''}">${title}</h2>
         <div class="hand">
           ${g.hand
             .map(
@@ -869,6 +871,7 @@ chat.addEventListener('submit', async (event) => {
 // Apply a new room revision. Keep selected exchange cards while others pass.
 function update(r) {
   if (!r.same) {
+    if (!r.game) document.title = 'Bonsai · Online card game'
     chat.hidden = r.me < 0 && !r.host
     if (chat.hidden) messages.replaceChildren()
   }
