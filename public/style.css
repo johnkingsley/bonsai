@@ -1330,3 +1330,13 @@ main.admin {
     100% { opacity: 0; }
   }
 }
+
+.identity-options {
+  display: grid;
+  gap: 12px;
+}
+
+.identity-options button,
+dialog strong {
+  overflow-wrap: anywhere;
+}

@@ -62,6 +62,8 @@ let home,
   prefix = [],
   busy = false
 let code = new URLSearchParams(location.search).get('game')
+// History state survives refresh without adding guest credentials to shared links.
+let guestKey = history.state?.code === code ? history.state.guestKey : undefined
 // Keep registration secrets out of HTTP request URLs and remove them from browser history.
 let invite = location.hash.match(/^#register=([\w-]{32})$/)?.[1]
 if (invite) history.replaceState(null, '', location.pathname + location.search)
@@ -78,9 +80,10 @@ function toast(msg) {
 async function api(op, data = {}, signal) {
   const response = await fetch('/api', {
     method: 'POST',
+    credentials: guestKey ? 'omit' : 'same-origin',
     signal,
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ op, code, rev: room?.rev, ...data }),
+    body: JSON.stringify({ op, code, rev: room?.rev, ...data, guestKey }),
   })
   const result = await response.json()
   if (result.error) throw Error(result.error)
@@ -89,6 +92,11 @@ async function api(op, data = {}, signal) {
 
 // Navigation and the list of games this player can resume
 function welcome() {
+  if (guestKey) {
+    $('.brand').removeAttribute('href')
+    $('#nav').innerHTML = button('rules', 'How to play', 'book', 'plain')
+    return
+  }
   $('#nav').innerHTML =
     (home.user?.role === 'admin' ? '<a class="admin-link" href="/admin">Admin</a>' : '') +
     button('rules', 'How to play', 'book', 'plain') +
@@ -115,7 +123,7 @@ function welcome() {
     )
     .map(
       (r) => /* HTML */ `
-        <a class="row" href="${url(r.code)}" ${r.status === 'Playing' ? 'data-resume' : ''}>
+        <a class="row" href="${url(r.code)}" data-resume>
           <div>
             <strong>${esc(r.name)}</strong>
             <small>${when(r.time)} · ${r.count}/${r.n} players</small>
@@ -198,6 +206,26 @@ const nameInput = () =>
 const form = (op, fields, label) =>
   `<form data-op="${op}">${fields}<button>${label}</button></form>`
 let scheduling = false
+
+function chooseIdentity() {
+  show('Who’s joining?', `
+    <p>Join <strong>${esc(home.invitation.name)}</strong> with your account or let someone else use this tab.</p>
+    <div class="identity-options">
+      ${button('account', 'Join as ' + esc(home.user.name), 'join')}
+      ${button('different', 'Join as a different person', 'people', 'outline')}
+    </div>
+  `)
+}
+
+function guestName() {
+  show('Join as a guest', `
+    <p>Enter a name for <strong>${esc(home.invitation.name)}</strong>. Refreshing this tab keeps the guest in the game.</p>
+    <p>Your account stays signed in elsewhere in this browser. Use a separate browser profile if you’re lending the whole device.</p>
+    ${form('guest', input('Display name', 'name', 'text', 'maxlength="24" autocomplete="off"'), 'Join game')}
+    ${button('identity', 'Back', '', 'plain')}
+  `)
+  $('#content input').focus()
+}
 
 function auth(register) {
   const title = register ? 'Create account' : 'Sign in'
@@ -719,6 +747,10 @@ function seatPicker(r, seat) {
 function lobby() {
   const r = room
   if (r.game) return table()
+  if (guestKey && !r.joined) {
+    main.innerHTML = '<section class="panel">This guest seat has been transferred. Ask the host for a new invitation.</section>'
+    return
+  }
   if (r.host && !home.user) {
     main.innerHTML = '<section class="panel"><a href="/">← Back to games</a><p>This guest lobby can no longer start. Sign in and create a new game.</p></section>'
     return
@@ -731,7 +763,7 @@ function lobby() {
   main.innerHTML = /* HTML */ `
     <section class="panel lobby">
       <div class="heading">
-        <a href="/">← Back to games</a>
+        ${guestKey ? '<strong>Guest</strong>' : '<a href="/">← Back to games</a>'}
         ${joined ? button('invite', 'Invite', 'people', 'outline') : ''}
       </div>
       <div class="lobby-title">
@@ -878,7 +910,7 @@ function table(replay) {
         </div>
       </div>
       <div class="controls">
-        <a href="/">← Games</a>
+        ${guestKey ? 'Guest' : '<a href="/">← Games</a>'}
         · Hand ${g.round} · Dealer ${esc(r.players[g.dealer])}
         <div class="seats">
           ${r.players
@@ -941,7 +973,7 @@ function table(replay) {
           ? button('commit', (at ? 'Play ' : 'Discard ') + cardName(selected[0]), '', 'confirm-play')
           : ''}
         ${at ? button('undo', 'Undo', '', 'plain') : ''}
-        ${!replay && won ? '<a class="btn" href="/">Back to games</a>' : ''}
+        ${!guestKey && !replay && won ? '<a class="btn" href="/">Back to games</a>' : ''}
         <h3>Recent plays</h3>
         ${g.history
           .slice(0, 4)
@@ -1102,8 +1134,13 @@ async function run(fn) {
 // A host watching bots may never interact with the page again.
 function enterGame(r) {
   modal.close()
+  const samePage = code === r.code
   code = r.code
-  history.pushState(null, '', url(code))
+  guestKey = r.guestKey
+  if (guestKey) home = {}
+  const state = { code, guestKey }
+  if (samePage) history.replaceState(state, '', url(code))
+  else history.pushState(state, '', url(code))
   window.addEventListener('popstate', () => {
     if (new URLSearchParams(location.search).get('game') !== code) location.reload()
   })
@@ -1133,8 +1170,12 @@ document.addEventListener('submit', (e) => {
       data = Object.fromEntries(fields)
     if (op === 'code') {
       const c = data.code.trim().split('game=').at(-1).toLowerCase()
-      await api('view', { code: c })
-      location.href = url(c)
+      const invitation = await api('invitation', { code: c })
+      if (!home.user) return location.assign(url(invitation.code))
+      home.invitation = invitation
+      chooseIdentity()
+    } else if (op === 'guest') {
+      enterGame(await api('join', { code: home.invitation.code, name: data.name, asGuest: true }))
     } else if (op === 'create') {
       enterGame(await api(op, { time: new Date(data.time).getTime() }))
     } else if (op === 'configure') {
@@ -1164,6 +1205,18 @@ document.addEventListener('click', (e) => {
   run(async () => {
     const [op, v] = action.split('-')
     switch (op) {
+      case 'identity':
+        chooseIdentity()
+        break
+      case 'different':
+        guestName()
+        break
+      case 'account': {
+        const r = await api('join', { code: home.invitation.code, asAccount: true })
+        enterGame(r)
+        if (!r.joined) toast('That name is taken. Choose a different display name.')
+        break
+      }
       case 'close':
         modal.close()
         break
@@ -1274,6 +1327,7 @@ document.addEventListener('click', (e) => {
   })
 })
 modal.onclose = () => {
+  if (code && !room && home?.invitation) location.replace('/')
   scheduling = false
   $('#content').replaceChildren()
 }
@@ -1294,7 +1348,7 @@ async function poll() {
 
 run(async () => {
   // Start by establishing the session, including for guests following a link.
-  home = await api('home')
+  home = guestKey ? {} : await api('home')
   welcome()
   if (invite && !home.user) auth(true)
   if (invite && home.user) {
@@ -1302,12 +1356,17 @@ run(async () => {
   }
   if (code) {
     try {
+      if (home.user && !recovery && !invite && history.state?.code !== code) {
+        home.invitation = await api('invitation')
+        return chooseIdentity()
+      }
       update(await api('view'))
       offerRecovery()
       poll()
     } catch (e) {
-      main.innerHTML =
-        '<section class="panel">Game unavailable. <a href="/">Return home</a></section>'
+      main.innerHTML = guestKey
+        ? '<section class="panel">Guest session unavailable. Open the invitation again.</section>'
+        : '<section class="panel">Game unavailable. <a href="/">Return home</a></section>'
       throw e
     }
   }

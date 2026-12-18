@@ -13,7 +13,7 @@ if (server) {
   // Each client keeps its own cookie, like a separate browser profile.
   const clients = Array.from({ length: 5 }, () => {
     let cookie = ''
-    return async (op, data = {}, status = 200) => {
+    return async function request(op, data = {}, status = 200, retry = true) {
       const response = await fetch(server + '/api', {
         method: 'POST',
         headers: { cookie, 'Content-Type': 'application/json' },
@@ -21,6 +21,11 @@ if (server) {
       })
       cookie = response.headers.get('set-cookie')?.split(';')[0] || cookie
       const result = await response.json()
+      // All test clients share one IP and can exhaust the join burst.
+      if (op === 'join' && response.status === 429 && retry) {
+        await new Promise(resolve => setTimeout(resolve, Number(response.headers.get('Retry-After')) * 1000))
+        return request(op, data, status, false)
+      }
       assert.equal(response.status, status, op + ' ' + result.error)
       return result
     }
@@ -347,5 +352,40 @@ if (server) {
   assert.equal(demo.me, -1)
   assert.equal(demo.game.exchange, 0)
   assert.ok(!('played' in demo.game))
+  // An invitation can be opened by someone borrowing a signed-in host's tab.
+  const shared = await host('create')
+  const gameCode = { code: shared.code }
+  assert.deepEqual(await host('invitation', gameCode), { ...gameCode, name: shared.name })
+  const guest = await host('join', { ...gameCode, asGuest: true, name: 'Taylor' })
+  const tab = { ...gameCode, guestKey: guest.guestKey }
+  assert.ok(tab.guestKey)
+  assert.equal(guest.host, false)
+  assert.equal(guest.me, -1)
+  assert.equal((await host('view', tab)).viewer, 0)
+  assert.equal((await host('view', gameCode)).host, true)
+  await host('view', { ...tab, code }, 400)
+  await host('view', { ...tab, guestKey: '0'.repeat(64) }, 400)
+  await host('configure', { ...tab, n: 2, rev: guest.rev }, 400)
+  await host('start', { ...tab, rev: guest.rev }, 400)
+  await host('adminList', tab, 400)
+  const greetingFromGuest = await host('chat', { ...tab, text: 'Hi' })
+  assert.equal(greetingFromGuest.chat[0].name, 'Taylor')
+  const guestVoice = await host('voice', { ...tab, join: true })
+  const hostVoice = await host('voice', { ...gameCode, join: true })
+  assert.equal(hostVoice.peers[0].id, guestVoice.id)
+  await change(shared.code, { n: 2 })
+  await assign(shared.code, 1)
+  const hostGame = await lock(shared.code)
+  const seatedGuest = await host('view', tab)
+  assert.equal(seatedGuest.me, 1)
+  assert.equal(seatedGuest.host, false)
+  assert.equal(seatedGuest.game.hand.length, 6)
+  assert.ok(seatedGuest.game.hand.every(card => !hostGame.game.hand.includes(card)))
+  await host('play', { ...tab, rev: seatedGuest.rev, cards: seatedGuest.game.hand.slice(0, 2) })
+  assert.deepEqual((await host('view', gameCode)).game.passed, [false, true])
+  const extra = await host('join', { ...gameCode, asGuest: true, name: 'Riley' })
+  assert.deepEqual(extra.game.hand, [])
+  assert.notEqual(extra.guestKey, guest.guestKey)
+  assert.equal((await host('home')).user.name, user.name)
   console.log('Network checks passed for', code)
 }

@@ -352,6 +352,8 @@ setInterval(() => {
   query('DELETE FROM registration_invites WHERE expires<=?').run(Date.now())
 }, 60000).unref()
 
+const guestToken = (code, key) => 'guest:' + digest(code + ':' + key)
+
 function sessionFor(req) {
   const token = req.headers.cookie?.match(/(?:^|; *)bonsai=([a-f0-9]{64})(?:;|$)/)?.[1]
   const session =
@@ -480,6 +482,15 @@ function voice(r, uid, name, b) {
 // Resolve the session cookie before handling accounts, rooms or game actions.
 async function api(b, req, res) {
   let { token, uid } = sessionFor(req)
+  // A borrowed tab uses a separate room-scoped session. Never fall back to
+  // the account cookie if that session expires or the code is wrong.
+  if (b.guestKey !== undefined) {
+    check(['view', 'chat', 'voice', 'play'].includes(b.op), 'Guest action unavailable.')
+    check(typeof b.guestKey === 'string' && /^[a-f0-9]{64}$/.test(b.guestKey), 'Invalid guest session.')
+    uid = query('SELECT uid FROM sessions WHERE token=? AND expires>?')
+      .get(guestToken(b.code, b.guestKey), Date.now())?.uid
+    check(uid, 'Guest session expired. Open the invitation again.')
+  }
   function login(id) {
     const t = secret()
     if (token) query('DELETE FROM sessions WHERE token=?').run(token)
@@ -572,6 +583,7 @@ async function api(b, req, res) {
       'configure',
       'view',
       'join',
+      'invitation',
       'start',
       'play',
       'chat',
@@ -619,6 +631,7 @@ async function api(b, req, res) {
 
   // Operations on an existing room
   const r = getRoom(b.code)
+  if (op === 'invitation') return { name: r.name, code: r.code }
   const me = r.players.findIndex((x) => x?.uid === uid)
   const participant = member(r, uid)
   if (op === 'view') {
@@ -673,15 +686,27 @@ async function api(b, req, res) {
     delete player.recovery
     securityEvent(req, res, 'recovery_success')
   } else if (op === 'join') {
-    if (participant) return view(r, uid)
-    const name = clean(b.name)
-    check(![...r.players, ...r.viewers].some((p) => p?.name === name), 'That name is taken.')
+    if (b.asAccount || b.asGuest) check(user, 'Sign in again or reopen the invitation.')
+    if (participant && !b.asGuest) return view(r, uid)
+    const name = b.asAccount ? user.name : clean(b.name)
+    const taken = [...r.players, ...r.viewers].some((p) => p?.name === name)
+    // Let a signed-in newcomer choose another display name if needed.
+    if (taken && b.asAccount) return view(r, uid)
+    check(!taken, 'That name is taken.')
+    let guestKey
+    if (b.asGuest) {
+      guestKey = secret()
+      uid = secret()
+      query('INSERT INTO sessions VALUES(?,?,?)').run(
+        guestToken(r.code, guestKey), uid, Date.now() + 90 * 86400000
+      )
+    }
     r.viewers.push({ uid, name })
     if (r.g) {
       // A late viewer must not invalidate a player's pending move.
       query('UPDATE rooms SET state=? WHERE code=?').run(JSON.stringify(r), r.code)
-      return view(r, uid)
-    }
+    } else save(r)
+    return { ...view(r, uid), guestKey }
   } else if (op === 'configure' || op === 'start') {
     check(uid === r.host && !r.g, 'Only the host can change an unlocked game.')
     check(b.rev === r.rev, 'The lobby changed. Review the latest seats and try again.')
