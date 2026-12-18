@@ -906,6 +906,12 @@ dialog .actions button {
   overflow-y: auto;
 }
 
+.controls small + .watching {
+  border-top: 1px solid var(--line);
+  margin-top: 16px;
+  padding-top: 12px;
+}
+
 /* Administration uses the same paper, ink and controls as the game lobby. */
 .admin-link {
   font:

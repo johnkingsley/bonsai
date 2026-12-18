@@ -273,7 +273,7 @@ function view(r, uid, rev) {
     watching.get(r.code).set(uid, now + 10000)
   }
   const result = {}
-  if (r.g && uid === r.host && r.g.winner == null) {
+  if (r.g && r.g.winner == null && (uid === r.host || viewer >= 0)) {
     const seen = watching.get(r.code)
     result.activeViewers = r.viewers.filter((p) => seen?.get(p.uid) > now)
       .map((p) => p.name + (p.uid === uid ? ' (you)' : ''))

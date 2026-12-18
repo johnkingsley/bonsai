@@ -956,10 +956,8 @@ function table(replay) {
             `
           )
           .join('') || '<small>No cards played yet</small>'}
-        ${r.host && !won ? `
-          ${button('invite', 'Invite viewers', 'people', 'plain guest-help')}
-          <small class="watching">${esc(viewerSummary(r.activeViewers))}</small>
-        ` : ''}
+        ${r.host && !won ? button('invite', 'Invite viewers', 'people', 'plain guest-help') : ''}
+        ${r.activeViewers ? `<small class="watching">${esc(viewerSummary(r.activeViewers))}</small>` : ''}
         ${recoveryControl()}
       </div>
     </div>
