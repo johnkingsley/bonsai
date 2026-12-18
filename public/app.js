@@ -424,17 +424,23 @@ for (let i = 0; i < 4; i++) {
   for (let k = 1; k <= 3; k++) track.push(rotate([430, 170 + 20 * k], i))
 }
 
+// Side 2 has the bottom-left nest. Rotate only display coordinates, keeping
+// seat colors and move indices in server order. Spectators keep the default view.
+const quarterTurns = () => room.me < 0 ? 0 : (2 - side(room.me) + 4) % 4
+const viewSide = (i) => (i + quarterTurns()) % 4
+const viewHole = (pos) => (pos + 17 * quarterTurns() + track.length) % track.length
+
 function nestPoint(side, k) {
-  const [x, y] = rotate([365, 95], side)
+  const [x, y] = rotate([365, 95], viewSide(side))
   return [x + (k % 2 ? 20 : -20), y + (k < 2 ? -20 : 20)]
 }
 
 function pawnPoint(id, pos) {
   const i = side(id >> 2)
   if (pos === -2) return nestPoint(i, id % 4)
-  if (pos === -1) return rotate([290, 30], i)
-  if (pos >= 68) return rotate([230, 62 + 28 * (pos - 68)], i)
-  return track[pos]
+  if (pos === -1) return rotate([290, 30], viewSide(i))
+  if (pos >= 68) return rotate([230, 62 + 28 * (pos - 68)], viewSide(i))
+  return track[viewHole(pos)]
 }
 
 function board(p, preview, last = room.game.history[0]) {
@@ -452,7 +458,7 @@ function board(p, preview, last = room.game.history[0]) {
         }
         pos += side * 17
       }
-      const index = (pos + track.length) % track.length
+      const index = viewHole(pos)
       // A four can back out of a start but cannot cross one.
       if (direction > 0 && index % 17 === 0 && !(leavingStart && points.length === 1)) {
         points.push(rotate([290, 30], index / 17))
@@ -487,7 +493,7 @@ function board(p, preview, last = room.game.history[0]) {
       19
     )
   for (let i = 0; i < 4; i++) {
-    const xy = (x, y) => rotate([x, y], i),
+    const xy = (x, y) => rotate([x, y], viewSide(i)),
       j = room.n === 2 ? i / 2 : i
     const active = Number.isInteger(j) && j < room.n,
       c = active ? color(j) : '#a59072'
