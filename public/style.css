@@ -405,7 +405,49 @@ textarea {
   column-gap: 14px;
 }
 
-#seat-note {
+.lobby-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.lobby .lobby-title h2 {
+  margin: 0;
+}
+
+.lobby-title button {
+  flex-shrink: 0;
+  padding: 0;
+}
+
+.lobby h2, .viewer-list {
+  overflow-wrap: anywhere;
+}
+
+.viewer-list {
+  border-block: 1px solid var(--line);
+  padding: 14px 0;
+  margin: 16px 0;
+  max-height: 10rem;
+  overflow: auto;
+}
+
+.viewer-list strong {
+  display: block;
+  margin-bottom: 4px;
+}
+
+.lock-game {
+  width: 100%;
+}
+
+.lock-game + small {
+  text-align: center;
+  margin-top: 8px;
+}
+
+.seat-note {
   font-size: 14px;
   margin-bottom: 0;
 }
@@ -443,7 +485,7 @@ h3 {
   overflow-wrap: anywhere;
 }
 
-.panel .actions {
+.panel .actions, .invite-link + .actions {
   margin: 18px 0;
 }
 

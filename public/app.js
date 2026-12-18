@@ -237,84 +237,24 @@ function auth(register) {
   )
 }
 
-function create(schedule) {
-  scheduling = schedule
-  if (!home.user) return auth(false)
-  show(
-    schedule ? 'Schedule a game' : 'Play now',
-    form(
-      'create',
-      input('Game name', 'title', 'text', 'maxlength="24" value="Bonsai night"') +
-        nameInput() +
-        /* HTML */ `
-          <label>
-            Players
-            <select name="n">
-              <option value="4">4 players · Two teams</option>
-              <option value="3">3 players · Solo</option>
-              <option value="2">2 players · Solo</option>
-            </select>
-          </label>
-        ` +
-        (schedule
-          ? input(
-              'Date and time · ' + Intl.DateTimeFormat().resolvedOptions().timeZone,
-              'time',
-              'datetime-local'
-            )
-          : '<div class="seat-picker"></div><p id="seat-note" aria-live="polite"></p>'),
-      schedule ? 'Schedule and invite' : 'Create game'
-    )
-  )
-  if (schedule) return
+function meetingInput(time) {
+  const local = time && new Date(time - new Date(time).getTimezoneOffset() * 60000)
+  return input('Date and time · ' + Intl.DateTimeFormat().resolvedOptions().timeZone,
+    'time', 'datetime-local', local ? 'value="' + local.toISOString().slice(0, 16) + '"' : '')
+}
 
-  const setup = $('dialog form')
-  const picker = $('.seat-picker')
-  const roles = () => [...picker.querySelectorAll('select')]
-  function updateSeats() {
-    const seats = roles().map((field) => field.value)
-    const watching = !seats.includes('you')
-    setup.elements.name.disabled = watching
-    setup.elements.name.parentElement.hidden = watching
-    const friends = seats.filter((role) => role === 'friend').length
-    const hostNote = watching
-      ? 'You’ll host and watch without playing.'
-      : 'To host without playing, change your seat to Friend or Bot.'
-    const startNote = friends
-      ? 'Friends fill open seats in order using your invite link.'
-      : 'The game starts immediately.'
-    $('#seat-note').textContent = hostNote + ' ' + startNote
-    setup.querySelector('button').textContent = friends ? 'Create and invite' : 'Start game'
-  }
-  function drawSeats() {
-    const previous = roles().map((field) => field.value)
-    const n = +setup.elements.n.value
-    picker.innerHTML = Array.from({ length: n }, (_, i) => {
-      const index = n === 2 ? i * 2 : i
-      return `<label>
-        <span style="color:${colors[index]}">● ${names[index]}</span>${n === 4 ? ' · Team ' + (i % 2 + 1) : ''}
-        <select name="seat">
-          <option value="friend">Friend</option>
-          <option value="bot">Bot</option>
-          <option value="you">You</option>
-        </select>
-      </label>`
-    }).join('')
-    roles().forEach((field, i) => {
-      field.value = previous[i] ?? (i === 0 ? 'you' : 'friend')
-    })
-    updateSeats()
-  }
-  picker.onchange = ({ target }) => {
-    if (target.value === 'you') {
-      for (const field of roles()) {
-        if (field !== target && field.value === 'you') field.value = 'friend'
-      }
-    }
-    updateSeats()
-  }
-  setup.elements.n.onchange = drawSeats
-  drawSeats()
+function schedule() {
+  scheduling = true
+  if (!home.user) return auth(false)
+  show('Schedule a game', form('create', meetingInput(), 'Open lobby'))
+}
+
+function editDetails() {
+  const name = room.players[room.me] ?? room.viewers[room.viewer]
+  show('Game details', form('configure',
+    input('Game name', 'title', 'text', 'maxlength="24" value="' + esc(room.name) + '"') +
+    input('Your display name', 'name', 'text', 'maxlength="24" value="' + esc(name) + '"') +
+    (room.scheduled ? meetingInput(room.time) : ''), 'Save changes'))
 }
 
 function rules() {
@@ -666,7 +606,7 @@ function invitation() {
     hour: 'numeric', minute: '2-digit', timeZoneName: 'short',
   })
   const message = [
-    `Join me for ${room.name}!`,
+    room.game ? `Watch ${room.name}!` : `Join me for ${room.name}!`,
     time,
     '',
     'Join the game here:',
@@ -676,6 +616,19 @@ function invitation() {
     'No account needed.',
   ].join('\r\n')
   return { link, message }
+}
+
+function showInvitation() {
+  const { link, message } = invitation()
+  show(room.game ? 'Invite viewers' : 'Invite players and viewers', `
+    <p>Game code <b>${room.code}</b> · No account needed</p>
+    <input class="invite-link" readonly aria-label="Invitation link" value="${link}" />
+    <div class="actions">
+      ${button('copy', 'Copy invite', 'copy', 'outline')}
+      <a class="btn outline" href="mailto:?subject=Bonsai%20invitation&body=${encodeURIComponent(message)}">Email invite</a>
+      ${navigator.share ? button('share', 'Share') : ''}
+    </div>
+  `)
 }
 
 function recoveryControl() {
@@ -727,7 +680,29 @@ async function issueRecovery(seat) {
   )
 }
 
-// Once the server sends a private game view, switch from the lobby to the table.
+function seatPicker(r, seat) {
+  const current = r.bots[seat] ? 'bot' : r.players[seat] ? 'player:' + seat : 'open'
+  const option = (value, label) =>
+    `<option value="${value}" ${value === current ? 'selected' : ''}>${esc(label)}</option>`
+  const people = r.players.map((name, i) => name && !r.bots[i]
+    ? option('player:' + i, (i === r.me ? 'You' : name) +
+      (i === seat ? '' : ' · ' + names[side(i)]))
+    : '').join('')
+  const viewers = r.viewers.map((name, i) =>
+    option('viewer:' + i, name + (i === r.viewer ? ' (you)' : ''))).join('')
+  return `
+    <label>
+      <span style="color:${color(seat)}">● ${names[side(seat)]}</span>
+      ${r.n === 4 ? ' · Team ' + (seat % 2 + 1) : ''}
+      <select data-seat="${seat}">
+        ${option('open', 'Open seat')}
+        ${option('bot', r.bots[seat] ? r.players[seat] : 'Bot')}
+        ${people ? '<optgroup label="Players">' + people + '</optgroup>' : ''}
+        ${viewers ? '<optgroup label="Viewers">' + viewers + '</optgroup>' : ''}
+      </select>
+    </label>`
+}
+
 function lobby() {
   const r = room
   if (r.game) return table()
@@ -735,63 +710,81 @@ function lobby() {
     main.innerHTML = '<section class="panel"><a href="/">← Back to games</a><p>This guest lobby can no longer start. Sign in and create a new game.</p></section>'
     return
   }
-  const { link, message } = invitation()
-
+  const joined = r.host || r.me >= 0 || r.viewer >= 0
+  const viewers = r.viewers ?? []
+  const open = r.n - r.count
+  const oldName = $('form[data-op="join"] input')
+  const typing = oldName && oldName === document.activeElement
   main.innerHTML = /* HTML */ `
-    <section class="panel">
-      <a href="/">← Back to games</a>
-      <h2>${esc(r.name)}</h2>
-      <p>${when(r.time)} · ${r.n} players</p>
-      ${Array.from(
-        { length: r.n },
-        (_, i) => /* HTML */ `
-          <div class="row">
-            <strong style="color:${color(i)}">
-              ● ${esc(r.players[i] || 'Open seat')}${i === r.me ? ' (you)' : ''}
-            </strong>
-            ${r.n === 4 ? 'Team ' + ((i % 2) + 1) : names[side(i)]}
-          </div>
-        `
-      ).join('')}
-      ${r.host && r.me < 0 ? '<p>You’re hosting without playing.</p>' : ''}
-      ${r.me < 0 && !r.host
-        ? r.count === r.n
-          ? /* HTML */ `
-              <p>
-                This table is full. Returning players can sign in with their original account or use
-                the same browser. Guests who lost access can ask the host for a private recovery
-                link.
-              </p>
-            `
-          : form('join', nameInput(), 'Join game')
-        : /* HTML */ `
-            <h3>Invite players</h3>
-            <p>
-              Game code
-              <b>${r.code}</b>
-              · No account needed
-            </p>
-            <input readonly aria-label="Invitation link" value="${link}" />
-            <div class="actions">
-              ${button('copy', 'Copy invite', 'copy', 'outline')}
-              <a
-                class="btn outline"
-                href="mailto:?subject=Bonsai%20invitation&body=${encodeURIComponent(message)}"
-              >
-                Email invite
-              </a>
-              ${navigator.share ? button('share', 'Share') : ''}
-            </div>
-            ${recoveryControl()}
-            ${r.host && r.count === r.n
-              ? button('start', 'Start game', 'play')
-              : '<p>Waiting for ' +
-                (r.count === r.n ? 'the host to start' : 'players to join') +
-                '…</p>'}
-          `}
+    <section class="panel lobby">
+      <div class="heading">
+        <a href="/">← Back to games</a>
+        ${joined ? button('invite', 'Invite', 'people', 'outline') : ''}
+      </div>
+      <div class="lobby-title">
+        <h2>${esc(r.name)}</h2>
+        ${r.host ? button('details', 'Edit details', '', 'plain') : ''}
+      </div>
+      <p>${when(r.time)} · ${r.status === 'Waiting' ? r.count + ' of ' + r.n + ' seats filled' : r.status}</p>
+      ${r.host ? `
+        <label>Players
+          <select name="n">
+            ${[4, 3, 2].map(n => `<option value="${n}" ${n === r.n ? 'selected' : ''}>
+              ${n} players · ${n === 4 ? 'Two teams' : 'Solo'}
+            </option>`).join('')}
+          </select>
+        </label>
+        <div class="seat-picker">${r.players.map((_, i) => seatPicker(r, i)).join('')}</div>
+        <p class="seat-note">Choose a viewer to seat them or a player to swap places. Choosing Open seat or Bot moves the current player to Viewers.</p>
+      ` : r.players.map((name, i) => `
+        <div class="row">
+          <strong style="color:${color(i)}">● ${esc(name || 'Open seat')}${i === r.me ? ' (you)' : ''}</strong>
+          ${r.n === 4 ? 'Team ' + (i % 2 + 1) : names[side(i)]}
+        </div>`).join('')}
+      ${joined ? `
+        <div class="viewer-list">
+          <strong>Viewers (${viewers.length})</strong>
+          ${viewers.map((name, i) => esc(name) + (i === r.viewer ? ' (you)' : '')).join(', ') ||
+            'New guests join here until the host gives them a seat.'}
+        </div>
+        ${r.host ? `
+          <button class="lock-game" data-do="start" ${open ? 'disabled' : ''}>${icon('play')}Lock and start</button>
+          <small>${open ? 'Fill ' + open + ' open seat' + (open === 1 ? '' : 's') + ' to start.' :
+            'Locks the seats and deals the cards immediately.'}</small>` :
+          '<p>Waiting for the host to lock and start the game…</p>'}
+        ${recoveryControl()}
+      ` : `
+        <p>${r.status === 'Waiting' ? 'Join as a viewer. The host can give you a seat before play starts.' :
+          'Seats are locked. You can watch the board. Returning players can sign in or ask the host for a recovery link.'}</p>
+        ${form('join', nameInput(), r.status === 'Waiting' ? 'Join lobby' : 'Watch game')}
+      `}
     </section>
   `
+  const newName = $('form[data-op="join"] input')
+  if (oldName && newName) {
+    newName.value = oldName.value
+    if (typing) {
+      newName.focus({ preventScroll: true })
+      newName.setSelectionRange(oldName.selectionStart, oldName.selectionEnd)
+    }
+  }
 }
+
+main.addEventListener('change', ({ target }) => {
+  if (!target.matches('.lobby select')) return
+  if (busy) return lobby()
+  const [role, index] = target.value.split(':')
+  const change = target.name === 'n' ? { n: +target.value } :
+    { seat: +target.dataset.seat, role, index: index === undefined ? undefined : +index }
+  run(async () => {
+    try {
+      update(await api('configure', change))
+    } catch (error) {
+      lobby()
+      throw error
+    }
+  })
+})
 
 function describe(s) {
   return (
@@ -882,7 +875,7 @@ function table(replay) {
             )
             .join('')}
         </div>
-        ${me < 0 ? '<small>Watching as host</small>' : ''}
+        ${me < 0 ? '<small>' + (r.host ? 'Watching as host' : 'Watching as viewer') + '</small>' : ''}
         <h2 class="${prompt ? 'turn-highlight' : ''}">${replay
           ? esc(r.players[replay.play.i]) + ' · ' + cardName(replay.play.card)
           : title}</h2>
@@ -946,6 +939,7 @@ function table(replay) {
             `
           )
           .join('') || '<small>No cards played yet</small>'}
+        ${r.host && !won ? button('invite', 'Invite viewers', 'people', 'plain guest-help') : ''}
         ${recoveryControl()}
       </div>
     </div>
@@ -1045,7 +1039,6 @@ function update(r) {
     table()
     return
   }
-  if (room?.me === -1 && $('form input[name=name]') && r.me === -1 && r.count < r.n) return
   room = r
   selected = []
   prefix = []
@@ -1117,25 +1110,22 @@ document.addEventListener('submit', (e) => {
       await api('view', { code: c })
       location.href = url(c)
     } else if (op === 'create') {
-      const seats = data.time ? undefined : fields.getAll('seat')
-      if (seats && !seats.includes('friend')) prepareSounds()
-      const r = await api(op, {
-        title: data.title,
-        name: data.name,
-        n: +data.n,
-        time: data.time ? new Date(data.time).getTime() : null,
-        seats,
-      })
-      if (!r.game) return location.assign(url(r.code))
-      enterGame(r)
-    } else if (op === 'join') update(await api(op, data))
-    else {
+      enterGame(await api(op, { time: new Date(data.time).getTime() }))
+    } else if (op === 'configure') {
+      if (data.time === e.target.elements.time?.defaultValue) delete data.time
+      else if (data.time) data.time = new Date(data.time).getTime()
+      update(await api(op, data))
+      modal.close()
+    } else if (op === 'join') {
+      prepareSounds()
+      update(await api(op, data))
+    } else {
       if (op === 'register') data.invite = data.invite.trim().split('#register=').at(-1)
       home = await api(op, data)
       invite = undefined
       if (code) return location.reload()
       welcome()
-      if (scheduling) create(true)
+      if (scheduling) schedule()
       else modal.close()
     }
   })
@@ -1163,16 +1153,24 @@ document.addEventListener('click', (e) => {
         location.href = '/'
         break
       case 'new':
+        enterGame(await api('create'))
+        break
+      case 'details':
+        editDetails()
+        break
       case 'schedule':
-        create(op === 'schedule')
+        schedule()
         break
       case 'join':
         show('Join a game', form('code', input('Game code or invite link', 'code'), 'Join game'))
         break
+      case 'invite':
+        showInvitation()
+        break
       case 'copy':
         try {
           await navigator.clipboard.writeText(invitation().message)
-          toast('Invitation copied')
+          $('[data-do=copy]').textContent = 'Copied'
         } catch {
           show('Copy invitation', '<textarea readonly>' + esc(invitation().message) + '</textarea>')
           $('textarea').select()
@@ -1220,6 +1218,7 @@ document.addEventListener('click', (e) => {
         modal.close()
         break
       case 'start':
+        prepareSounds()
         update(await api('start'))
         break
       case 'pass':

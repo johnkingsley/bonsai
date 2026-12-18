@@ -26,7 +26,8 @@ function toggle(button, on, label, path) {
 export function setupVoice(room, api, toast) {
   if (room.me < 0 && !room.host) {
     current?.stop()
-    bar.hidden = true
+    bar.hidden = !room.game
+    join.hidden = true
     return
   }
   if (current) {

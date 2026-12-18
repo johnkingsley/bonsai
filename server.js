@@ -162,7 +162,77 @@ function getRoom(code) {
   const room = JSON.parse(row.state)
   // Older waiting rooms only stored occupied seats.
   while (room.players.length < room.n) room.players.push(null)
+  room.viewers ??= []
+  // Older spectator hosts had no entry of their own.
+  if (!room.g && ![...room.players, ...room.viewers].some((p) => p?.uid === room.host)) {
+    const name = query('SELECT name FROM users WHERE email=?').get(room.host)?.name || 'Host'
+    room.viewers.push({ uid: room.host, name })
+  }
   return room
+}
+
+function meetingTime(time) {
+  check(Number.isSafeInteger(time) && time > Date.now() && time < 8.64e15,
+    'Choose a future date and time.')
+  return time
+}
+
+// Seat and viewer indices are valid only for the revision the host edited.
+function configure(r, b) {
+  if (b.title !== undefined) r.name = clean(b.title)
+  if (b.time !== undefined) {
+    check(r.scheduled, 'Only scheduled games have a meeting time.')
+    r.time = meetingTime(b.time)
+  }
+  if (b.name !== undefined) {
+    const host = [...r.players, ...r.viewers].find((p) => p?.uid === r.host)
+    host.name = clean(b.name)
+  }
+  const before = r.players.slice()
+  if (b.n !== undefined) {
+    check([2, 3, 4].includes(b.n), 'Select 2–4 players.')
+    for (const p of r.players.splice(b.n)) {
+      if (p && !p.bot) r.viewers.push(p)
+    }
+    r.n = b.n
+    while (r.players.length < r.n) r.players.push(null)
+  } else if (b.seat !== undefined) {
+    const { seat, role, index } = b
+    check(Number.isInteger(seat) && seat >= 0 && seat < r.n, 'Choose a seat.')
+    const previous = r.players[seat]
+    if (role === 'player') {
+      check(Number.isInteger(index) && r.players[index]?.uid, 'Choose a player.')
+      r.players[seat] = r.players[index]
+      r.players[index] = previous
+    } else {
+      if (role === 'viewer') {
+        check(Number.isInteger(index) && r.viewers[index], 'Choose a viewer.')
+        r.players[seat] = r.viewers.splice(index, 1)[0]
+      } else {
+        check(role === 'bot' || role === 'open', 'Choose a player, bot or open seat.')
+        r.players[seat] = role === 'bot' ? { bot: true } : null
+      }
+      if (previous && !previous.bot) r.viewers.push(previous)
+    }
+  }
+  const people = [...r.players, ...r.viewers].filter((p) => p?.uid)
+  const names = new Set(people.map((p) => p.name))
+  check(names.size === people.length, 'That name is taken.')
+  // A viewer with a bot's usual name must not block the host from adding it.
+  r.players.forEach((p, i) => {
+    if (!p?.bot) return
+    const name = ['Aki', 'Sora', 'Ren', 'Hana'][i]
+    p.name = name + ' (bot)'
+    for (let n = 2; names.has(p.name); n++) p.name = name + ' ' + n + ' (bot)'
+  })
+  // Recovery links and audio connections are tied to the original seat.
+  before.forEach((p, i) => {
+    if (p && p !== r.players[i]) {
+      delete p.recovery
+      calls.get(r.code)?.delete(i)
+    }
+  })
+  if (r.players.some((p) => p?.uid === r.host)) calls.get(r.code)?.delete(-1)
 }
 
 function summary({ code, name, time, n, players, g }) {
@@ -188,8 +258,15 @@ function view(r, uid, rev) {
     host: uid === r.host,
     players: r.players.map((x) => x?.name ?? null),
   }
+  const viewer = r.viewers.findIndex((p) => p.uid === uid)
+  if (!r.g) {
+    room.scheduled = r.scheduled
+    room.bots = r.players.map((p) => !!p?.bot)
+    room.viewer = viewer
+    room.viewers = r.viewers.map((p) => p.name)
+  }
   if (room.host && r.g?.winner == null) room.recoverable = r.players.map((p) => guestSeat(p, r.host))
-  if (r.g && (me >= 0 || room.host)) {
+  if (r.g && (me >= 0 || viewer >= 0 || room.host)) {
     const { hands, deck, passes, played, ...state } = r.g
     const options = me >= 0 ? choices(r.g, me) : {}
     const hand = hands[me] ?? []
@@ -284,9 +361,9 @@ function administration(uid, b) {
   // Project only schedule details. Never return seat credentials, room codes or cards.
   for (const { state } of query('SELECT state FROM rooms').iterate()) {
     const room = JSON.parse(state)
-    if (room.scheduled === false || room.players.some((player) => player?.bot)) continue
+    if (room.scheduled === false || (room.scheduled == null && room.players.some((p) => p?.bot))) continue
     const { name, time, status, count, n } = summary(room)
-    for (const player of room.players) {
+    for (const player of [...room.players, ...(room.viewers ?? [])]) {
       if (!player) continue
       accounts.get(player.uid)?.games.push({
         name,
@@ -462,6 +539,7 @@ async function api(b, req, res) {
       'login',
       'register',
       'create',
+      'configure',
       'view',
       'join',
       'start',
@@ -474,9 +552,7 @@ async function api(b, req, res) {
   )
   const user = uid && query('SELECT name,role FROM users WHERE email=?').get(uid)
 
-  // A game invitation grants a seat only. Practice starts inside create(),
-  // so check both entry points before creating a room or dealing any cards.
-  if ((op === 'create' || op === 'start') && !user) {
+  if (['create', 'configure', 'start'].includes(op) && !user) {
     throw Object.assign(Error('Sign in to host a game.'), { client: true, status: 401 })
   }
   if (!uid) login(secret())
@@ -486,51 +562,26 @@ async function api(b, req, res) {
     const rooms = query(`SELECT state FROM rooms WHERE host=? OR EXISTS (
     SELECT 1 FROM json_each(rooms.state,'$.players') AS player
     WHERE json_extract(player.value,'$.uid')=?
+  ) OR EXISTS (
+    SELECT 1 FROM json_each(rooms.state,'$.viewers') AS viewer
+    WHERE json_extract(viewer.value,'$.uid')=?
   ) ORDER BY rowid DESC`)
-      .all(uid, uid)
+      .all(uid, uid, uid)
       .map((x) => summary(JSON.parse(x.state)))
     return { user, rooms }
   }
 
   if (op === 'create') {
-    check([2, 3, 4].includes(b.n), 'Select 2–4 players.')
-    if (b.time) {
-      check(
-        Number.isSafeInteger(b.time) && b.time > Date.now() && b.time < 8.64e15,
-        'Choose a future date and time.'
-      )
-    }
-    // Keep the original defaults for scheduled games and older clients.
-    const seats = b.seats === undefined
-      ? ['you', ...Array(b.n - 1).fill(b.practice ? 'bot' : 'friend')]
-      : b.seats
-    check(
-      Array.isArray(seats) && seats.length === b.n &&
-        seats.every((seat) => ['you', 'friend', 'bot'].includes(seat)) &&
-        seats.filter((seat) => seat === 'you').length <= 1,
-      'Choose a player for each seat and assign yourself at most once.'
-    )
-    check(!b.time || (!b.practice && b.seats === undefined), 'Schedule a game with friends.')
-    const players = seats.map((seat, i) => {
-      if (seat === 'you') return { uid, name: clean(b.name) }
-      if (seat === 'bot') return { bot: true, name: ['Aki', 'Sora', 'Ren', 'Hana'][i] + ' (bot)' }
-      return null
-    })
-    const names = players.filter(Boolean).map((player) => player.name)
-    check(new Set(names).size === names.length, 'That name is taken.')
     const r = {
       code: randomBytes(7).toString('hex'),
       host: uid,
-      name: clean(b.title),
-      time: b.time || Date.now(),
-      scheduled: Boolean(b.time),
-      n: b.n,
+      name: 'Bonsai night',
+      time: b.time == null ? Date.now() : meetingTime(b.time),
+      scheduled: b.time != null,
+      n: 4,
       rev: 0,
-      players,
-    }
-    if (players.every(Boolean)) {
-      r.g = start(r.n)
-      queue(r)
+      players: [{ uid, name: user.name }, null, null, null],
+      viewers: [],
     }
     save(r)
     return view(r, uid)
@@ -551,7 +602,7 @@ async function api(b, req, res) {
       'Enter a message up to 160 characters.')
     const messages = recentChat(r.code, 0)
     const id = Math.max(Date.now(), (messages.at(-1)?.id ?? 0) + 1)
-    const name = r.players[me]?.name ?? user?.name ?? 'Host'
+    const name = r.players[me]?.name ?? r.viewers.find((p) => p.uid === uid)?.name ?? user?.name ?? 'Host'
     messages.push({ id, seat: me, name, text: b.text.trim().replace(/\s+/g, ' '), expires: Date.now() + 10000 })
     chats.set(r.code, messages.slice(-30))
     return { chat: recentChat(r.code, b.after ?? 0) }
@@ -564,6 +615,7 @@ async function api(b, req, res) {
       uid === r.host && r.g?.winner == null,
       'Only the host can help a guest rejoin an unfinished game.'
     )
+    check(r.g || b.rev === r.rev, 'The lobby changed. Check the seat and try again.')
     check(Number.isInteger(b.seat) && guestSeat(r.players[b.seat], r.host), 'Choose a guest seat.')
     const key = secret()
     r.players[b.seat].recovery = { hash: digest(key), expires: Date.now() + 15 * 60000 }
@@ -586,21 +638,28 @@ async function api(b, req, res) {
       'Link expired or already used. Ask the host for a new link.'
     )
     calls.get(r.code)?.delete(b.seat)
+    r.viewers = r.viewers.filter((p) => p.uid !== uid)
     player.uid = uid
     delete player.recovery
     securityEvent(req, res, 'recovery_success')
   } else if (op === 'join') {
-    if (me < 0) {
-      check(uid !== r.host, 'You are hosting without a seat.')
-      const seat = r.players.indexOf(null)
-      check(!r.g && seat >= 0, 'This table is full.')
-      const name = clean(b.name)
-      check(!r.players.some((x) => x?.name === name), 'That name is taken.')
-      r.players[seat] = { uid, name }
+    if (participant || r.viewers.some((p) => p.uid === uid)) return view(r, uid)
+    const name = clean(b.name)
+    check(![...r.players, ...r.viewers].some((p) => p?.name === name), 'That name is taken.')
+    r.viewers.push({ uid, name })
+    if (r.g) {
+      // A late viewer must not invalidate a player's pending move.
+      query('UPDATE rooms SET state=? WHERE code=?').run(JSON.stringify(r), r.code)
+      return view(r, uid)
     }
-  } else if (op === 'start') {
-    check(uid === r.host && !r.g && r.players.every(Boolean), 'Wait for all players to join.')
-    r.g = start(r.n)
+  } else if (op === 'configure' || op === 'start') {
+    check(uid === r.host && !r.g, 'Only the host can change an unlocked game.')
+    check(b.rev === r.rev, 'The lobby changed. Review the latest seats and try again.')
+    if (op === 'configure') configure(r, b)
+    else {
+      check(r.players.every(Boolean), 'Fill every seat before locking the game.')
+      r.g = start(r.n)
+    }
   } else if (op === 'play') {
     // Moves need the current revision. Players can submit exchanges concurrently
     // as long as they are still exchanging for the same round.

@@ -47,7 +47,18 @@ if (server) {
 
   // Schedule a game and fill the other three seats without registering guests.
   const game = { title: 'Scheduled match', n: 4, time: Date.now() + 600000, name: user.name }
-  const { code } = await host('create', game)
+  const change = async (code, data, status) => {
+    const { rev } = await host('view', { code })
+    return host('configure', { code, rev, ...data }, status)
+  }
+  const assign = (code, seat, role = 'viewer', index = 0) => change(code, { seat, role, index })
+  const lock = async (code, status) => {
+    const { rev } = await host('view', { code })
+    return host('start', { code, rev }, status)
+  }
+  const { code } = await host('create', { time: game.time })
+  await change(code, { title: game.title, time: game.time + 60000 })
+  await change(code, { time: Date.now() - 1000 }, 400)
   await host('logout')
   assert.equal((await host('login', user)).rooms[0].code, code)
   // Neither a new visitor nor a guest with a seat may host any type of game.
@@ -56,13 +67,15 @@ if (server) {
   await guests[0]('create', game, 401)
   await guests[0]('create', { ...instant, practice: true }, 401)
   for (const [i, guest] of guests.slice(0, 3).entries()) {
-    await guest('join', { code, name: 'Player ' + i })
+    const viewer = await guest('join', { code, name: 'Player ' + i })
+    assert.equal(viewer.me, -1)
+    await assign(code, i + 1)
   }
   assert.equal((await guests[0]('home')).rooms[0].status, 'Waiting')
   assert.deepEqual((await guests[3]('home')).rooms, [])
   await guests[0]('create', { ...instant, code }, 401)
   await guests[0]('start', { code }, 401)
-  await host('start', { code })
+  await lock(code)
   assert.equal((await guests[3]('view', { code })).game, undefined)
 
   // Chat uses the authenticated seat name and doesn't invalidate a pending move.
@@ -155,16 +168,20 @@ if (server) {
   assert.equal((await replacement('home')).rooms[0].code, code)
   await original('recover', { code, seat, key }, 400)
   await original('play', { ...action, rev: restored.rev }, 400)
-  const other = await host('create', { title: 'Second match', n: 2, name: 'Host' })
+  const other = await host('create')
+  await change(other.code, { title: 'Second match', n: 2 })
   const account = { ...user, email: randomUUID() + '@example.org' }
   await original('register', { ...account, invite: code }, 400)
   await original('register', { ...account, invite: admin('invite', account.email) })
   await original('join', { code: other.code, name: 'Registered player' })
+  await assign(other.code, 1)
   await original('logout')
   assert.equal((await original('login', account)).rooms[0].code, other.code)
   await host('recovery', { code: other.code, seat: 1 }, 400)
-  await original('start', { code: other.code }, 400)
-  assert.equal((await host('start', { code: other.code })).status, 'Playing')
+  const waiting = await host('view', { code: other.code })
+  await original('configure', { code: other.code, rev: waiting.rev, n: 3 }, 400)
+  await original('start', { code: other.code, rev: waiting.rev }, 400)
+  assert.equal((await lock(other.code)).status, 'Playing')
   // The admin page and every administrative operation require an active admin session.
   const adminEmail = randomUUID() + '@example.org'
   const adminUser = { ...user, email: adminEmail, name: 'Administrator' }
@@ -200,30 +217,43 @@ if (server) {
   await manager('adminEdit', { email: user.email, name: user.name, role: 'team_lead' })
   await host('adminList', {}, 403)
   await manager('adminEdit', { email: adminEmail, name: 'Admin', role: 'team_lead' }, 400)
-  const practice = await manager('create', { ...instant, name: 'Admin', practice: true })
-  assert.equal(practice.status, 'Playing')
+  const practice = await manager('create')
+  assert.equal(practice.status, 'Waiting')
   assert.equal(practice.host, true)
-  // Mixed tables keep bot and host positions when friends join.
-  await host('create', { ...instant, seats: ['you', 'you'] }, 400)
-  await host('create', { ...instant, seats: ['bot'] }, 400)
-  const mixed = await host('create', {
-    ...instant, n: 4, seats: ['friend', 'bot', 'you', 'bot'],
-  })
-  assert.equal(mixed.me, 2)
-  assert.equal(mixed.count, 3)
-  assert.equal(mixed.status, 'Waiting')
-  await host('start', { code: mixed.code }, 400)
-  const joined = await guests[2]('join', { code: mixed.code, name: 'Alex' })
-  assert.equal(joined.me, 0)
-  const started = await host('start', { code: mixed.code })
+  assert.deepEqual(practice.players, [adminUser.name, null, null, null])
+
+  // Hosts can rearrange a full lobby. Stale revisions cannot change or lock it.
+  const mixed = await host('create')
+  await change(mixed.code, { n: 5 }, 400)
+  await change(mixed.code, { seat: 4, role: 'bot' }, 400)
+  await change(mixed.code, { seat: 1, role: 'viewer', index: 0 }, 400)
+  await assign(mixed.code, 2, 'player')
+  await assign(mixed.code, 1, 'bot')
+  await assign(mixed.code, 3, 'bot')
+  await lock(mixed.code, 400)
+  const joined = await guests[3]('join', { code: mixed.code, name: 'Alex' })
+  assert.equal(joined.me, -1)
+  const seated = await assign(mixed.code, 0)
+  const recovery = await host('recovery', { code: mixed.code, seat: 0, rev: seated.rev })
+  const audio = await guests[3]('voice', { code: mixed.code, join: true })
+  await host('start', { code: mixed.code, rev: joined.rev }, 400)
+  await host('configure', { code: mixed.code, rev: joined.rev, n: 2 }, 400)
+  const swapped = await assign(mixed.code, 0, 'player', 2)
+  assert.equal(swapped.me, 0)
+  assert.equal(swapped.players[2], 'Alex')
+  await assign(mixed.code, 2, 'player', 0)
+  await guests[2]('recover', { code: mixed.code, seat: 0, key: recovery.key }, 400)
+  assert.ok((await guests[3]('voice', { code: mixed.code, id: audio.id })).ended)
+  const started = await lock(mixed.code)
+  await change(mixed.code, { title: 'Locked' }, 400)
   assert.deepEqual(started.game.passed, [false, true, false, true])
   assert.equal(started.game.hand.length, 5)
 
   // An unseated host can resume, recover guests (including seat zero), and watch.
-  const watch = await host('create', {
-    title: 'Watching', n: 4, seats: ['friend', 'bot', 'friend', 'bot'],
-  })
-  const match = { code: watch.code }
+  const match = { code: (await host('create')).code }
+  await assign(match.code, 0, 'open')
+  await assign(match.code, 1, 'bot')
+  const watch = await assign(match.code, 3, 'bot')
   assert.equal(watch.me, -1)
   assert.deepEqual((await host('view', { ...match, after: 0 })).chat, [])
   const welcome = await host('chat', { ...match, text: 'Welcome', seat: 0 })
@@ -231,14 +261,17 @@ if (server) {
   assert.equal(welcome.chat[0].seat, -1)
   assert.equal(watch.count, 2)
   assert.ok((await host('home')).rooms.some((r) => r.code === watch.code))
-  await host('join', { ...match, name: 'Host' }, 400)
+  assert.equal((await host('join', match)).me, -1)
   await guests[3]('join', { ...match, name: 'Pat' })
-  assert.equal((await guests[0]('join', { ...match, name: 'Sam' })).me, 2)
-  await host('recovery', { ...match, seat: 1 }, 400)
-  const transfer = { ...match, seat: 0, ...await host('recovery', { ...match, seat: 0 }) }
+  await guests[0]('join', { ...match, name: 'Sam' })
+  await assign(match.code, 0, 'viewer', 1)
+  await assign(match.code, 2, 'viewer', 1)
+  const roster = await host('view', match)
+  await host('recovery', { ...match, rev: roster.rev, seat: 1 }, 400)
+  const transfer = { ...match, seat: 0, ...await host('recovery', { ...match, rev: roster.rev, seat: 0 }) }
   await host('recover', transfer, 400)
   assert.equal((await guests[2]('recover', transfer)).me, 0)
-  const spectator = await host('start', match)
+  const spectator = await lock(match.code)
   assert.equal(spectator.host, true)
   assert.deepEqual(spectator.game.hand, [])
   assert.deepEqual(spectator.game.options, {})
@@ -249,7 +282,31 @@ if (server) {
     await player('play', { ...match, round: game.round, cards: game.hand.slice(0, 1) })
   }
   assert.equal((await host('view', match)).game.exchange, 0)
-  const demo = await host('create', { ...instant, seats: ['bot', 'bot'] })
+  // Viewers survive resizing, can return, and never get private game state.
+  const lobby = await host('create', { time: game.time })
+  const ref = { code: lobby.code }
+  for (const [i, guest] of guests.entries()) await guest('join', { ...ref, name: 'Watcher ' + i })
+  await assign(ref.code, 3)
+  const smaller = await change(ref.code, { n: 3, name: 'Watching host' })
+  assert.equal(smaller.viewers.length, 4)
+  assert.equal(smaller.players.length, 3)
+  await change(ref.code, { n: 2 })
+  await assign(ref.code, 0, 'bot')
+  const full = await assign(ref.code, 1, 'bot')
+  assert.equal(full.viewers.length, 5)
+  assert.equal(full.status, 'Waiting')
+  const demo = await lock(ref.code)
+  const watched = await guests[0]('view', ref)
+  assert.equal(watched.me, -1)
+  assert.deepEqual(watched.game.hand, [])
+  assert.deepEqual(watched.game.options, {})
+  assert.ok(!watched.game.hands && !watched.game.deck && !watched.game.passes)
+  await guests[0]('play', { ...ref, rev: watched.rev, card: 0, path: 0 }, 400)
+  assert.ok((await guests[0]('home')).rooms.some((r) => r.code === ref.code))
+  await guests[3]('logout')
+  const late = await guests[3]('join', { ...ref, name: 'Late viewer' })
+  assert.deepEqual(late.game.hand, [])
+  assert.equal(late.rev, demo.rev)
   assert.equal(demo.me, -1)
   assert.equal(demo.game.exchange, 0)
   assert.ok(!('played' in demo.game))

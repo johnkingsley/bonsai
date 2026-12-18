@@ -121,12 +121,11 @@ For the Docker Compose plugin use `docker compose` in place of `docker-compose`.
 
 ## Play
 
-- Sign in and choose **Play now**. Pick two to four players and set each color to **You**, **Friend**, or **Bot**. Choosing **You** moves your seat to that color.
-- To host without playing, set every seat to **Friend** or **Bot**. You can invite friends, start the game, and watch the board without seeing private hands. With no friend seats, play starts immediately, even if every player is a bot.
-- To plan ahead, choose **Schedule a game**, sign in with your account, and choose a date and time in your browser's time zone. The invitation includes the host's time zone and the lobby displays each visitor's local time.
-- Use **Copy invite**, **Email invite** or the device share sheet where supported. The host sends the message through their own app. There is no mail server or automated reminder. Keep the invitation private since anyone with it can take an open seat.
-- Guests open the invitation link or choose **Join with code** and enter the game code, then provide a display name. Use separate browser profiles to test multiple players.
-- Friends fill open seats in join order, skipping bots and the host’s seat. With four players, seats 1 and 3 are partners, as are seats 2 and 4. The host starts once everyone has joined. The time is a meeting time and allows an early start.
+- Sign in and choose **Play now** to open a four-seat lobby. **Schedule a game** asks for a date and time, then opens the same lobby. Use **Edit details** to change the game name, your display name or the scheduled time. Times appear in each visitor’s local time zone.
+- Choose **Invite** in the lobby or **Invite viewers** at the table. Use **Copy invite**, **Email invite** or the device share sheet to invite people. The link and game code stay the same when you edit the lobby. Send updated details yourself if plans change. There are no automatic reminders.
+- Guests open the link or choose **Join with code**, then enter a display name. Everyone joins as a viewer. Any number of viewers can watch the board, including after play starts. Keep the invitation private. Viewers have no hand, moves, text chat or voice chat, though a host who watches keeps both chat controls.
+- Only the host can change the player count or assign seats. Choose a viewer in a color’s menu to give them that seat. Choose another seated player to swap places. Choosing **Bot** or **Open seat** moves the person to Viewers. You can do this with your own seat too. Red and green play blue and purple in a four-player game. Two or three players play individually. Reducing the player count moves people in removed seats to Viewers.
+- Fill every seat with a player or bot and choose **Lock and start**. This locks the lineup and deals immediately, even for all-bot games. The scheduled time is a meeting time. Only the host starts the game.
 - Select cards and confirm the exchange. On your turn select a playable card and choose a move for a pawn labeled A, B, C, or D. Selecting a move keeps its arrow on the board. Pawns stay in place until you press **Play**. For sevens, choose moves until all seven steps are allocated.
 - After confirmation, pawns hop one space at a time and swaps move both pawns together. The next player’s controls become available when the move finishes. Turn on reduced motion in your device settings to skip animations.
 
