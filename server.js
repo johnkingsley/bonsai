@@ -107,7 +107,8 @@ const key = (pass, salt) => promisify(scrypt)(pass, salt, 64)
 // @param value - Submitted email address before trimming and lowercasing.
 // =================================================================================
 function accountEmail(value) {
-  const email = String(value).trim().toLowerCase()
+  check(typeof value === 'string', 'Enter a valid email address.')
+  const email = value.trim().toLowerCase()
   check(
     email.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email),
     'Enter a valid email address.'
@@ -229,7 +230,8 @@ function save(r) {
 // @param code - Invitation code identifying the stored room.
 // =================================================================================
 function getRoom(code) {
-  const row = query('SELECT state FROM rooms WHERE code=?').get(String(code))
+  check(typeof code === 'string' && /^[a-f0-9]{14}$/.test(code), 'Game not found. Check your invite code.')
+  const row = query('SELECT state FROM rooms WHERE code=?').get(code)
   check(row, 'Game not found. Check your invite code.')
   const room = JSON.parse(row.state)
   // Older waiting rooms only stored occupied seats.
@@ -449,7 +451,7 @@ function view(r, uid, rev) {
     ),
   }
   room.joined = me >= 0 || viewer >= 0 || room.host
-  if (!r.g) {
+  if (!r.g && room.joined) {
     room.scheduled = r.scheduled
     room.bots = r.players.map(
 
@@ -469,11 +471,12 @@ function view(r, uid, rev) {
     (p) => guestSeat(p, r.host)
   )
   if (r.g && room.joined) {
-    const { hands, deck, passes, played, ...state } = r.g
+    // Keep new server-only fields private unless explicitly added here.
+    const { n, dealer, pawns, round, history, exchange, turn, winner, playCount, hands, passes } = r.g
     const options = me >= 0 ? choices(r.g, me) : {}
     const hand = hands[me] ?? []
     room.game = {
-      ...state,
+      n, dealer, pawns, round, history, exchange, turn, winner, playCount,
       counts: hands.map(
 
         // Report hand sizes without revealing other players' cards.
@@ -753,8 +756,6 @@ function voice(r, uid, name, b) {
   self.mic = b.mic === true
   if (b.signal) {
     const { to, sdp, round } = b.signal
-    check(typeof sdp === 'string' && typeof round === 'string' && round.length <= 64,
-      'Invalid audio description.')
     for (const peer of call.values()) {
       if (peer.id === to && peer !== self) peer.signals.set(uid, { from: self.id, sdp, round })
     }
@@ -774,6 +775,80 @@ function voice(r, uid, name, b) {
   return result
 }
 
+// The browser also sends room context with account and navigation requests.
+// Keep identity, ownership and game state out of the accepted action fields.
+const actionFields = {
+  home: [],
+  register: ['email', 'password', 'invite', 'name'],
+  login: ['email', 'password'],
+  logout: [],
+  adminList: ['statsOnly'],
+  adminInvite: ['email'],
+  adminRevoke: ['email'],
+  adminEdit: ['email', 'name', 'role'],
+  create: ['time'],
+  invitation: [],
+  view: ['after'],
+  join: ['name', 'asGuest', 'asAccount'],
+  configure: ['title', 'name', 'time', 'n', 'seat', 'role', 'index'],
+  start: [],
+  play: ['cards', 'round', 'card', 'path', 'discardAll'],
+  chat: ['text', 'after'],
+  recovery: ['seat'],
+  recover: ['seat', 'key'],
+  voice: ['join', 'leave', 'id', 'turnExpires', 'mic', 'signal'],
+}
+
+// =================================================================================
+// Check request fields before changing a session, room or call. The handlers
+// still check membership, current room state and the legality of each action.
+//
+// @param b - Parsed JSON request with a string operation name.
+// =================================================================================
+function validateAction(b) {
+  const invalid = 'Invalid request.'
+  check(Object.hasOwn(actionFields, b.op), 'Unknown action.')
+  for (const field of Object.keys(b)) {
+    check(['op', 'code', 'rev', 'guestKey'].includes(field) || actionFields[b.op].includes(field), invalid)
+  }
+  for (const field of ['rev', 'after', 'round', 'turnExpires', 'index', 'seat', 'path']) {
+    if (b[field] !== undefined) check(Number.isSafeInteger(b[field]) && b[field] >= 0, invalid)
+  }
+  for (const field of ['asGuest', 'asAccount', 'discardAll', 'statsOnly', 'join', 'leave', 'mic']) {
+    if (b[field] !== undefined) check(typeof b[field] === 'boolean', invalid)
+  }
+  if (b.time !== undefined) check(Number.isSafeInteger(b.time), 'Choose a future date and time.')
+  if (b.op === 'join') check(!(b.asGuest && b.asAccount), invalid)
+  if (b.op === 'configure') {
+    if (b.seat === undefined) check(b.role === undefined && b.index === undefined, invalid)
+    else check(b.n === undefined && (b.index !== undefined) === ['player', 'viewer'].includes(b.role), invalid)
+  }
+  if (b.op === 'recover') check(typeof b.key === 'string' && /^[a-f0-9]{64}$/.test(b.key), invalid)
+  if (b.op === 'play') {
+    // A pass, a whole-hand discard and a single play are mutually exclusive.
+    if (b.discardAll) {
+      check(b.cards === undefined && b.card === undefined && b.path === undefined, invalid)
+    } else if (b.cards !== undefined) {
+      check(b.card === undefined && b.path === undefined, invalid)
+      check(Array.isArray(b.cards) && [1, 2].includes(b.cards.length), invalid)
+    } else check(b.path !== undefined, invalid)
+    for (const id of b.cards ?? (b.discardAll ? [] : [b.card])) {
+      check(Number.isInteger(id) && id >= 0 && id < 54, invalid)
+    }
+  }
+  if (b.op === 'voice') {
+    if (b.join) check(!b.leave && b.id === undefined, invalid)
+    else check(typeof b.id === 'string' && /^[a-f0-9]{64}$/.test(b.id), invalid)
+    if (b.signal !== undefined) {
+      check(!b.join && !b.leave && b.signal && typeof b.signal === 'object', invalid)
+      const { to, sdp, round } = b.signal
+      check(Object.keys(b.signal).length === 3 && typeof to === 'string' && /^[a-f0-9]{64}$/.test(to) &&
+        typeof sdp === 'string' && sdp.length > 0 &&
+        typeof round === 'string' && round.length > 0 && round.length <= 64, 'Invalid audio description.')
+    }
+  }
+}
+
 // =================================================================================
 // Dispatch API operations and apply the access checks for each action.
 // Resolve the session cookie before handling accounts, rooms or game actions.
@@ -783,11 +858,14 @@ function voice(r, uid, name, b) {
 // @param res - HTTP response used to set cookies and security headers.
 // =================================================================================
 async function api(b, req, res) {
+  const op = b.op
+  req.operation = op
   let { token, uid } = sessionFor(req)
   // A borrowed tab uses a separate room-scoped session. Never fall back to
   // the account cookie if that session expires or the code is wrong.
   if (b.guestKey !== undefined) {
     check(['view', 'chat', 'voice', 'play'].includes(b.op), 'Guest action unavailable.')
+    check(typeof b.code === 'string' && /^[a-f0-9]{14}$/.test(b.code), 'Invalid guest session.')
     check(typeof b.guestKey === 'string' && /^[a-f0-9]{64}$/.test(b.guestKey), 'Invalid guest session.')
     uid = query('SELECT uid FROM sessions WHERE token=? AND expires>?')
       .get(guestToken(b.code, b.guestKey), Date.now())?.uid
@@ -810,9 +888,8 @@ async function api(b, req, res) {
   }
 
   // Account registration, sign-in and guest sessions
-  const op = b.op
-  req.operation = op
   throttle(req.clientIP, op, !uid)
+  validateAction(b)
   if (op === 'voice') {
     const room = getRoom(b.code)
     const participant = member(room, uid)
@@ -877,34 +954,14 @@ async function api(b, req, res) {
     securityEvent(req, res, op === 'login' ? 'login_success' : 'registration_success')
     login(email)
   }
-  // Don't store a new session for an unrecognized API action.
-  check(
-    [
-      'home',
-      'login',
-      'register',
-      'create',
-      'configure',
-      'view',
-      'join',
-      'invitation',
-      'start',
-      'play',
-      'chat',
-      'recovery',
-      'recover',
-    ].includes(op),
-    'Unknown action.'
-  )
   const user = uid && query('SELECT name,role FROM users WHERE email=?').get(uid)
 
   if (['create', 'configure', 'start'].includes(op) && !user) {
     throw Object.assign(Error('Sign in to host a game.'), { client: true, status: 401 })
   }
-  if (!uid) login(secret())
-
   // Hosts can resume even when they are watching.
   if (['home', 'register', 'login'].includes(op)) {
+    if (!uid) login(secret())
     const rooms = query(`SELECT state FROM rooms WHERE host=? OR EXISTS (
     SELECT 1 FROM json_each(rooms.state,'$.players') AS player
     WHERE json_extract(player.value,'$.uid')=?
@@ -940,6 +997,13 @@ async function api(b, req, res) {
   // Operations on an existing room
   const r = getRoom(b.code)
   if (op === 'invitation') return { name: r.name, code: r.code }
+  // A new visitor needs a distinct identity for seat comparisons. Persist it
+  // only after the requested view, join or recovery has been accepted.
+  const visitor = !uid
+  if (visitor) {
+    check(['view', 'join', 'recover'].includes(op), 'Join the table first.')
+    uid = secret()
+  }
   const me = r.players.findIndex(
 
     // Find the caller's seat before processing a room action.
@@ -948,6 +1012,7 @@ async function api(b, req, res) {
   const participant = member(r, uid)
   if (op === 'view') {
     const result = view(r, uid, b.rev)
+    if (visitor) login(uid)
     if (participant && Number.isSafeInteger(b.after)) result.chat = recentChat(r.code, b.after)
     return result
   }
@@ -982,7 +1047,7 @@ async function api(b, req, res) {
   if (op === 'recover') {
     check(uid !== r.host, 'Hosts cannot claim guest seats.')
     check(me < 0, 'You already have a seat in this game.')
-    const hash = digest(String(b.key))
+    const hash = digest(b.key)
     const player = r.players[b.seat]
     check(
       Number.isInteger(b.seat) &&
@@ -992,6 +1057,7 @@ async function api(b, req, res) {
         r.g?.winner == null,
       'Link expired or already used. Ask the host for a new link.'
     )
+    if (visitor) login(uid)
     calls.get(r.code)?.delete(player.uid)
     r.viewers = r.viewers.filter(
 
@@ -1013,6 +1079,7 @@ async function api(b, req, res) {
     // Let a signed-in newcomer choose another display name if needed.
     if (taken && b.asAccount) return view(r, uid)
     check(!taken, 'That name is taken.')
+    if (visitor) login(uid)
     let guestKey
     if (b.asGuest) {
       guestKey = secret()
@@ -1091,6 +1158,10 @@ const server = createServer({ requestTimeout: 30000, headersTimeout: 15000 },
         return res.end()
       }
       res.setHeader('Content-Type', 'application/json')
+      // Browser clients post from the game origin. Older clients may omit
+      // Fetch Metadata, so keep the JSON content type requirement as well.
+      const site = req.headers['sec-fetch-site']
+      check(!site || site === 'same-origin' || site === 'none', 'Invalid request origin.')
       const body = []
       let bytes = 0
       for await (const chunk of req) {
@@ -1112,7 +1183,11 @@ const server = createServer({ requestTimeout: 30000, headersTimeout: 15000 },
   }
 )
 
-server.listen(Number(process.env.PORT || 3000), process.env.HOST || '0.0.0.0')
+server.listen(Number(process.env.PORT || 3000), process.env.HOST || '0.0.0.0',
+
+  // Let a parent process running an isolated server discover its assigned port.
+  () => process.send?.({ port: server.address().port })
+)
 
 // Let in-flight requests finish and close SQLite cleanly on container updates.
 process.once('SIGTERM',

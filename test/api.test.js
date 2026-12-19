@@ -1,0 +1,173 @@
+// =================================================================================
+// Exercise Bonsai's HTTP access checks with independent browser sessions.
+// Each run uses an isolated server, a temporary database and generated test data.
+// =================================================================================
+
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { execFileSync, fork } from 'node:child_process'
+import { once } from 'node:events'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { randomBytes } from 'node:crypto'
+
+// =================================================================================
+// Start a local test table and issue a single-use invitation through the CLI.
+//
+// @param t - Test context that owns the child process and temporary files.
+// =================================================================================
+async function setup(t) {
+  const dir = mkdtempSync(join(tmpdir(), 'bonsai-api-'))
+  const env = { DATA_DIR: dir, HOST: '127.0.0.1', PORT: '0', SECURE_COOKIE: '1' }
+  const email = 'host@example.test'
+  let child
+  t.after(
+
+    // Stop the server before deleting its SQLite files.
+    async () => {
+      if (child && child.exitCode === null && child.signalCode === null) {
+        const exited = once(child, 'exit')
+        child.kill()
+        await exited
+      }
+      rmSync(dir, { recursive: true, force: true })
+    }
+  )
+  const invite = execFileSync(process.execPath, ['server.js', 'invite', email], { env, encoding: 'utf8' }).trim()
+  child = fork('server.js', [], { env, silent: true, execArgv: [] })
+  const [{ port }] = await once(child, 'message', { signal: AbortSignal.timeout(10000) })
+
+  // Keep the cookie private to this simulated browser across requests.
+  function browser() {
+    let cookie = ''
+
+    // Check the HTTP status and retain any session issued by the server.
+    return async (op, fields = {}, status = 200, headers = {}) => {
+      const response = await fetch('http://127.0.0.1:' + port + '/api', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', cookie, ...headers },
+        body: JSON.stringify({ op, ...fields }),
+      })
+      const session = response.headers.get('set-cookie')
+      if (status !== 200) assert.equal(session, null)
+      if (session) {
+        assert.ok(session.includes('HttpOnly; SameSite=Lax; Max-Age=7776000; Secure'))
+        cookie = session.split(';')[0]
+      }
+      const data = await response.json()
+      assert.equal(response.status, status, op)
+      if (status !== 200) assert.deepEqual(Object.keys(data), ['error'])
+      return data
+    }
+  }
+
+  const host = browser()
+  const password = randomBytes(24).toString('hex')
+  await host('register', { invite, email, password, name: 'Host' })
+  await browser()('login', { email: [email], password }, 400)
+  await browser()('register', { invite, email, password, name: 'Duplicate' }, 400)
+  const { code, rev } = await host('create', { code: null })
+  await host('configure', { code, rev, n: 2 })
+  return { host, code, browser }
+}
+
+test('only the host controls seats and only their owners can exchange cards',
+
+  // Follow a real deal from the lobby to the first turn, checking each
+  // participant's view and the unchanged room after rejected requests.
+  async (t) => {
+    const { host, code, browser } = await setup(t)
+    const player = browser(), viewer = browser(), visitor = browser()
+    await player('join', { code, name: 'Player' })
+    const lobby = await viewer('join', { code, name: 'Watcher' })
+    const preview = await visitor('view', { code })
+    assert.equal(preview.viewers, undefined)
+    await visitor('chat', { code, text: 'Hello' }, 400)
+    await visitor('voice', { code, join: true }, 400)
+    await viewer('create', {}, 401)
+    await host('adminList', {}, 403)
+    const assign = { code, rev: lobby.rev, seat: 1, role: 'viewer', index: 0 }
+    await viewer('configure', assign, 401)
+    const seated = await host('configure', assign)
+    await host('start', { code, rev: lobby.rev }, 400)
+    const started = await host('start', { code, rev: seated.rev })
+    const other = await player('view', { code })
+    const watching = await viewer('view', { code })
+    assert.equal((await visitor('view', { code })).game, undefined)
+    assert.deepEqual(watching.game.hand, [])
+    assert.deepEqual(watching.game.options, {})
+    for (const view of [started, other, watching]) {
+      for (const field of ['deck', 'hands', 'passes', 'played']) assert.equal(Object.hasOwn(view.game, field), false)
+    }
+
+    const rev = started.rev
+    const cards = started.game.hand.slice(0, 2)
+    await viewer('play', { code, rev, cards }, 400)
+    await player('play', { code, rev, cards, seat: 0 }, 400)
+    await player('play', { code, rev, cards }, 400)
+    await host('play', { code, rev, cards, discardAll: true }, 400)
+    await host('play', { code, rev, cards: [cards[0], cards[0]] }, 400)
+    assert.deepEqual(await host('view', { code }), started)
+
+    await host('play', { code, rev, cards })
+    const waiting = await player('view', { code })
+    assert.deepEqual(waiting.game.hand, other.game.hand)
+    assert.deepEqual(waiting.game.passed, [true, false])
+    const dealt = await player('play', { code, rev, round: other.game.round, cards: other.game.hand.slice(0, 2) })
+    assert.equal(dealt.game.exchange, 0)
+    const [active, idle] = dealt.game.turn === 0 ? [host, player] : [player, host]
+    const turn = await active('view', { code })
+    const card = Number(Object.keys(turn.game.options)[0])
+    const play = { code, rev: turn.rev, card, path: 0 }
+    await idle('play', play, 400)
+    await active('play', { ...play, path: -1 }, 400)
+    await active('play', { ...play, card: String(card) }, 400)
+    assert.deepEqual(await active('view', { code }), turn)
+    await active('play', play)
+    await active('play', play, 400)
+  }
+)
+
+test('guest sessions stay in their room and malformed requests leave state intact',
+
+  // A borrowed tab must never inherit the signed-in host's permissions.
+  async (t) => {
+    const { host, code, browser } = await setup(t)
+    const guest = await host('join', { code, asGuest: true, name: 'Guest' })
+    const { guestKey, rev } = guest
+    const borrowed = browser()
+    assert.equal((await borrowed('view', { code, guestKey })).host, false)
+    const second = await host('create')
+    await host('view', { code: second.code, guestKey }, 400)
+    await host('configure', { code, guestKey, rev, n: 3 }, 400)
+    await host('view', { code: [code] }, 400)
+    await host('join', { code, asGuest: 'true', name: 'Invalid' }, 400)
+    await host('configure', { code, rev, n: 3 }, 400, { 'Sec-Fetch-Site': 'cross-site' })
+    await host('chat', { code, text: 'x'.repeat(8192) }, 413)
+    const call = await host('voice', { code, join: true, mic: false })
+    await host('voice', { code, join: true, signal: {} }, 400)
+    const peer = await borrowed('voice', { code, guestKey, join: true, mic: false })
+    const signal = { to: peer.id, round: '1', sdp: 'test description' }
+    await host('voice', { code, id: call.id, mic: true, signal: { ...signal, sdp: [] } }, 400)
+    const before = await borrowed('voice', { code, guestKey, id: peer.id })
+    assert.equal(before.peers[0].mic, false)
+    assert.equal(before.peers[0].signal, undefined)
+    await host('voice', { code, id: call.id, signal })
+    const after = await borrowed('voice', { code, guestKey, id: peer.id })
+    assert.equal(after.peers[0].signal.sdp, signal.sdp)
+    const poll = await host('voice', { code, id: call.id, join: false, mic: false })
+    assert.equal(poll.id, call.id)
+    assert.equal((await host('view', { code })).rev, rev)
+
+    const seated = await host('configure', { code, rev, seat: 1, role: 'viewer', index: 0 })
+    const recovery = { code, rev: seated.rev, seat: 1 }
+    await borrowed('recovery', { ...recovery, guestKey }, 400)
+    const { key } = await host('recovery', recovery)
+    const replacement = browser()
+    await replacement('recover', { code, seat: 1, key: [key] }, 400)
+    assert.equal((await replacement('recover', { code, seat: 1, key })).me, 1)
+    await browser()('recover', { code, seat: 1, key }, 400)
+    assert.equal((await borrowed('view', { code, guestKey })).joined, false)
+  }
+)
