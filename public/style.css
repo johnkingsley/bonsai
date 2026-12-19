@@ -621,6 +621,24 @@ h3 {
   gap: 6px;
 }
 
+.seats fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 6px 10px 10px;
+  border: 1px solid #a6b9ae;
+  border-radius: 10px;
+}
+
+.seats legend {
+  padding: 0 5px;
+  color: var(--green);
+  font-size: 13px;
+}
+
+.seats fieldset div + div {
+  margin-top: 6px;
+}
+
 .hand,
 .choices {
   gap: 6px;

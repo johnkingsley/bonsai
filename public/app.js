@@ -744,8 +744,20 @@ function board(p, preview, last = room.game.history[0]) {
 
     // Space home holes evenly along the side's centerline.
     const lane = (k) => xy(230, 62 + 28 * k)
-    const name = names[i] + (room.me === j ? ' · You' : '')
-    svg += label([nestX, nestY - 43], name, c, 13)
+
+    // Use the seat's display name even when the board rotates. Long names
+    // share two lines above the pawns so they stay clear of the track.
+    const name = room.players[j]
+    const letters = Array.from(name)
+    const size = Math.min(13, 112 / Math.min(letters.length, 12))
+    if (letters.length <= 12) {
+      svg += label([nestX, nestY - 43], name, c, size)
+    } else {
+      const space = letters.lastIndexOf(' ', 12)
+      const split = space >= letters.length - 12 ? space : Math.ceil(letters.length / 2)
+      svg += label([nestX, nestY - 55], letters.slice(0, split).join(''), c, size)
+      svg += label([nestX, nestY - 43], letters.slice(split).join('').trimStart(), c, size)
+    }
     for (let k = 0; k < 4; k++) svg += dot(nest(k), c, 12) + dot(lane(k), c, 9)
     for (let k = 0; k < 4; k++) {
       const id = j * 4 + k
@@ -1261,6 +1273,16 @@ function table(replay) {
 
   // Keep selected arrows pinned until Play, Undo or a card change.
   const preview = steps.slice(0, at)
+  const seats = r.players.map(
+
+    // Use the original seat index for colors and status before grouping partners.
+    (name, i) => /* HTML */ `
+      <div style="color:${color(i)}">
+        ${!replay && !g.exchange && g.turn === i ? '▶ ' : ''}${esc(name)}${me === i ? ' (you)' : ''}
+        · ${g.counts[i]}${g.exchange && g.passed[i] ? ' ✓' : ''}
+      </div>
+    `
+  )
 
   main.innerHTML = /* HTML */ `
     <div class="table">
@@ -1277,18 +1299,10 @@ function table(replay) {
         ${guestKey ? 'Guest' : '<a href="/">← Games</a>'}
         · Hand ${g.round} · Dealer ${esc(r.players[g.dealer])}
         <div class="seats">
-          ${r.players
-            .map(
-
-              // Show a player's name, hand size and turn status.
-              (name, i) => /* HTML */ `
-                <div style="color:${color(i)}">
-                  ${!replay && !g.exchange && g.turn === i ? '▶ ' : ''}${esc(name)}${me === i ? ' (you)' : ''}
-                  · ${g.counts[i]}${g.exchange && g.passed[i] ? ' ✓' : ''}
-                </div>
-              `
-            )
-            .join('')}
+          ${r.n === 4 ? `
+            <fieldset><legend>Team 1</legend>${seats[0]}${seats[2]}</fieldset>
+            <fieldset><legend>Team 2</legend>${seats[1]}${seats[3]}</fieldset>
+          ` : seats.join('')}
         </div>
         ${me < 0 ? '<small>' + (r.host ? 'Watching as host' : 'Watching as viewer') + '</small>' : ''}
         <h2 class="${prompt ? 'turn-highlight' : ''}">${replay
@@ -1354,7 +1368,7 @@ function table(replay) {
             // Summarize a recent play or discard with the player's name and cards.
             (o) => /* HTML */ `
               <small>
-                ${esc(r.players[o.i])} ·
+                <span style="color:${color(o.i)}">${esc(r.players[o.i])}</span> ·
                 ${o.discarded
                   ? 'Discarded all · ' + o.discarded.map(cardName).join(' ')
                   : cardName(o.card) + ' · ' + (o.steps.map(describe).join(', ') || 'Discard')}
