@@ -1,11 +1,12 @@
 // =================================================================================
-// Exercise bot choices in fixed board positions and check how public plays affect
-// the strategy's estimates.
+// Check that bots play from a private copy of their legal information and follow
+// the same rules as humans. Exercise strategy choices in fixed board positions.
 // =================================================================================
 
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { start, act, bot } from '../game.js'
+import { start, act, bot, botView } from '../game.js'
+import { decide } from '../strategy.js'
 
 // =================================================================================
 // Set up the bot's hand and board for an immediate turn with no pending exchange.
@@ -21,6 +22,103 @@ function position(cards, pieces = {}, n = 4) {
   Object.assign(g.pawns, pieces)
   return g
 }
+
+test('the strategy receives only its own hand and public information by value',
+
+  // Use a nonzero seat so accidentally taking the first hand also fails.
+  () => {
+    const g = start(4)
+    const view = botView(g, 2)
+    assert.deepEqual(view, {
+      n: 4,
+      turn: 2,
+      pawns: g.pawns,
+      hand: g.hands[2],
+      counts: [5, 5, 5, 5],
+      exchange: 1,
+      played: g.played,
+    })
+    assert.notEqual(view.pawns, g.pawns)
+    assert.notEqual(view.hand, g.hands[2])
+    assert.notEqual(view.played, g.played)
+  }
+)
+
+test('hidden hands, pending passes and draw order cannot change a bot action',
+
+  // Compare two deals from the same seat at every table size. Keep the search
+  // budget and tie breakers identical so only hidden information differs.
+  (t) => {
+    t.mock.method(performance, 'now',
+
+      // Allow the same search depth even on a busy test machine.
+      () => 0
+    )
+    t.mock.method(Math, 'random',
+
+      // Give each candidate the same tie-breaking bonus.
+      () => 0.5
+    )
+    for (const n of [2, 3, 4]) {
+      const seat = n - 1
+      for (const exchanging of [true, false]) {
+        const first = start(n)
+        if (!exchanging) {
+          first.exchange = 0
+          first.turn = seat
+          first.pawns[seat * 4] = 8
+          first.pawns[0] = 14
+        }
+        const second = structuredClone(first)
+        second.deck.reverse()
+        for (let i = 0; i < seat; i++) {
+          // Replace every other hand, including the partner's, without changing
+          // the number of cards held or duplicating any cards in the deck.
+          const hand = second.hands[i]
+          second.hands[i] = second.deck.splice(i * hand.length, hand.length, ...hand)
+          if (exchanging) {
+            first.passes[i] = first.hands[i].slice(0, first.exchange)
+            second.passes[i] = second.hands[i].slice(0, second.exchange)
+          }
+        }
+
+        const action = decide(botView(first, seat))
+        assert.deepEqual(decide(botView(second, seat)), action)
+        for (const game of [first, second]) {
+          // A human submitting the same choice must produce an identical game,
+          // including turn order, remaining cards and replay history.
+          const expected = structuredClone(game)
+          act(expected, seat, action)
+          bot(game, seat)
+          assert.deepEqual(game, expected)
+        }
+      }
+    }
+  }
+)
+
+test('a bot cannot pass twice or play out of turn',
+
+  // Check the entire game after each rejection, including private card data.
+  () => {
+    const g = start(2)
+    bot(g, 0)
+    const waiting = structuredClone(g)
+    assert.throws(
+
+      // Seat zero already submitted its exchange for this round.
+      () => bot(g, 0), /Choose cards to pass/)
+    assert.deepEqual(g, waiting)
+
+    bot(g, 1)
+    const ready = structuredClone(g)
+    assert.throws(
+
+      // Ask the waiting seat to play before the active seat has moved.
+      () => bot(g, 1 - g.turn), /Invalid play|Cannot discard this hand/)
+    assert.deepEqual(g, ready)
+  }
+)
 
 test('set up the backward four, then play into home',
 

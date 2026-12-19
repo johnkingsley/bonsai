@@ -225,25 +225,35 @@ export function act(g, i, { cards, card, path, discardAll }) {
 }
 
 // =================================================================================
-// The strategy sees public information and its own hand only. Validate its
-// selection through the same entry point as a human move.
+// Build a separate snapshot for the strategy. Copy every array so planning
+// cannot change the board, the hand or the counts before act validates a play.
+// The played counts come from public plays and discards since the last shuffle.
 //
-// @param g - Game to update by applying the bot's chosen action.
+// @param g - Server game containing both public and private information.
 // @param i - Zero-based bot seat making an exchange or playing its turn.
 // =================================================================================
-export function bot(g, i) {
-  const action = decide({
+export function botView(g, i) {
+  return {
     n: g.n,
     turn: i,
-    pawns: g.pawns,
-    hand: g.hands[i],
+    pawns: g.pawns.slice(),
+    hand: g.hands[i].slice(),
     counts: g.hands.map(
 
       // Share the size of each hand with the strategy.
       (h) => h.length
     ),
     exchange: g.exchange,
-    played: g.played,
-  })
-  act(g, i, action)
+    played: g.played?.slice(),
+  }
+}
+
+// =================================================================================
+// Submit the bot's choice through the same rules and validation as a human play.
+//
+// @param g - Game to update after the action passes validation.
+// @param i - Zero-based bot seat making an exchange or playing its turn.
+// =================================================================================
+export function bot(g, i) {
+  act(g, i, decide(botView(g, i)))
 }
