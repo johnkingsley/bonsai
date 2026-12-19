@@ -49,3 +49,5 @@ function distance(from, to) {
 ## Verify changes
 
 Run `npm test` after code changes. Report any failures or checks you could not run.
+
+After every local change, restart the local Bonsai Docker service with the latest files. Use `docker compose up -d --build --force-recreate bonsai` or the standalone `docker-compose` equivalent. If Compose is unavailable, copy changed application files into the existing local container before restarting it. Preserve the data volume and verify that `http://127.0.0.1:3000/` responds and serves the updated app.
