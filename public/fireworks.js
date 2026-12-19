@@ -1,24 +1,49 @@
+// =================================================================================
+// Celebrate a win by drawing fireworks above each winning nest in time with the
+// game's sound effects.
+// =================================================================================
+
 import { fireworksDuration, startFireworks } from './sounds.js'
 
 // Impact times in matucha's recording, relative to the excerpt start.
 const bursts = [0.44, 1.12, 2.13, 2.77, 3.08, 3.29, 4.74]
 
+// =================================================================================
+// Create a timed burst near a nest, saving the largest burst for the finale.
+//
+// @param { center: [x, y], color } - Winning nest's center in board coordinates
+//   and its player color.
+// @param time - Burst time in seconds from the start of the recording.
+// @param index - Zero-based position in the burst sequence.
+// =================================================================================
 function shell({ center: [x, y], color }, time, index) {
   const finale = index === bursts.length - 1
   const count = finale ? 76 : 48
-  const sparks = Array.from({ length: count }, (_, i) => {
-    const angle = (i + Math.random() * 0.5) * 2 * Math.PI / count
-    const speed = (finale ? 68 : 56) * (0.32 + Math.random() * 0.68)
-    return {
-      dx: Math.cos(angle) * speed,
-      dy: Math.sin(angle) * speed,
-      life: 0.68 + Math.random() * 0.52,
-      color: [color, '#ffb21a', '#fff2aa', '#ff7644', '#67e7ff', '#fff'][i % 6],
+  const sparks = Array.from({ length: count },
+
+    // Spread sparks around a circle and vary their speed, lifetime and color.
+    (_, i) => {
+      const angle = (i + Math.random() * 0.5) * 2 * Math.PI / count
+      const speed = (finale ? 68 : 56) * (0.32 + Math.random() * 0.68)
+      return {
+        dx: Math.cos(angle) * speed,
+        dy: Math.sin(angle) * speed,
+        life: 0.68 + Math.random() * 0.52,
+        color: [color, '#ffb21a', '#fff2aa', '#ff7644', '#67e7ff', '#fff'][i % 6],
+      }
     }
-  })
+  )
   return { x: x + (finale ? 0 : (index % 3 - 1) * 16), y: y - 8, time, sparks }
 }
 
+// =================================================================================
+// Draw one rising shell or its fading sparks at the current playback time.
+//
+// @param ctx - Canvas drawing context scaled to board coordinates.
+// @param { x, y, time, sparks } - Burst center x and y, scheduled time in seconds
+//   and spark trajectories.
+// @param now - Seconds elapsed since the celebration started.
+// =================================================================================
 function drawShell(ctx, { x, y, time, sparks }, now) {
   const age = now - time
   if (age < -0.4 || age > 1.2) return
@@ -63,6 +88,14 @@ function drawShell(ctx, { x, y, time, sparks }, now) {
   }
 }
 
+// =================================================================================
+// Add a temporary canvas over the board and start the celebration clock.
+//
+// @param stage - Board container that receives the temporary canvas.
+// @param nests - Winning nests, each with a center point and player color.
+// @param reducedMotion - Live media query indicating whether the viewer prefers
+//   reduced motion.
+// =================================================================================
 export function fireworks(stage, nests, reducedMotion) {
   const canvas = document.createElement('canvas')
   canvas.setAttribute('aria-hidden', 'true')
@@ -73,15 +106,29 @@ export function fireworks(stage, nests, reducedMotion) {
   stage.append(canvas)
   ctx.scale(2, 2)
   ctx.lineCap = 'round'
-  const shells = nests.flatMap((nest) => bursts.map((time, i) => shell(nest, time, i)))
-  const shadows = nests.map(({ center: [x, y] }) => {
-    const shade = ctx.createRadialGradient(x, y, 0, x, y, 91)
-    shade.addColorStop(0, 'rgba(23, 17, 47, 0.24)')
-    shade.addColorStop(0.45, 'rgba(45, 33, 76, 0.10)')
-    shade.addColorStop(1, '#39205100')
-    return shade
-  })
+  const shells = nests.flatMap(
 
+    // Give every winning nest the full sequence of recorded bursts.
+    (nest) => bursts.map(
+
+      // Match this shell to an impact in the soundtrack.
+      (time, i) => shell(nest, time, i)
+    )
+  )
+  const shadows = nests.map(
+
+    // Shade the board behind the burst so the bright sparks stand out.
+    ({ center: [x, y] }) => {
+      const shade = ctx.createRadialGradient(x, y, 0, x, y, 91)
+      shade.addColorStop(0, 'rgba(23, 17, 47, 0.24)')
+      shade.addColorStop(0.45, 'rgba(45, 33, 76, 0.10)')
+      shade.addColorStop(1, '#39205100')
+      return shade
+    }
+  )
+
+  // Paint the active bursts and remove the overlay when playback ends, the board
+  // disappears or motion should stop.
   function frame() {
     const now = elapsed()
     if (now >= fireworksDuration || !canvas.isConnected || document.hidden || reducedMotion.matches) {

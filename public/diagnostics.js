@@ -1,15 +1,40 @@
+// =================================================================================
+// Display local microphone levels, incoming audio levels and connection
+// statistics while the voice diagnostics panel is visible.
+// =================================================================================
+
+// =================================================================================
+// Summarize the audio route, packet loss in each direction and incoming energy.
 // Read the selected transport, not unused TURN candidates gathered during setup.
+//
+// @param report - WebRTC statistics report returned by a peer connection's
+//   getStats call.
+// =================================================================================
 export function describeStats(report) {
   const entries = [...report.values()]
-  const transport = entries.find(s => s.type === 'transport' && s.selectedCandidatePairId)
+  const transport = entries.find(
+
+    // Find the transport that identifies its active pair of network endpoints.
+    s => s.type === 'transport' && s.selectedCandidatePairId
+  )
   const pair = report.get(transport?.selectedCandidatePairId) ??
-    entries.find(s => s.type === 'candidate-pair' && (s.selected || (s.nominated && s.state === 'succeeded')))
+    entries.find(
+
+      // Fall back to a selected or successfully nominated pair on older browsers.
+      s => s.type === 'candidate-pair' && (s.selected || (s.nominated && s.state === 'succeeded'))
+    )
   const local = report.get(pair?.localCandidateId)
   const remote = report.get(pair?.remoteCandidateId)
   const relay = local?.candidateType === 'relay' || remote?.candidateType === 'relay'
   const route = relay ? 'TURN relay' : local && remote ? 'Direct' : 'Route unknown'
+
+  // Look up an audio stream by the requested WebRTC statistics type.
   // Bonsai negotiates one audio transceiver per peer.
-  const audio = type => entries.find(s => s.type === type && (s.kind ?? s.mediaType) === 'audio')
+  const audio = type => entries.find(
+
+    // Accept both current and older browser names for the media kind.
+    s => s.type === type && (s.kind ?? s.mediaType) === 'audio'
+  )
   const sent = audio('outbound-rtp')
   const received = audio('inbound-rtp')
   const feedback = report.get(sent?.remoteId) ?? audio('remote-inbound-rtp')
@@ -21,6 +46,11 @@ export function describeStats(report) {
   ].join('\n')
 }
 
+// =================================================================================
+// Append a diagnostics row and return its controls and next sampling time.
+//
+// @param parent - Parent element that receives the new diagnostics section.
+// =================================================================================
 function card(parent) {
   const el = document.createElement('section')
   el.innerHTML = '<strong><span></span><output aria-live="off"></output></strong><meter min="-60" max="0"></meter><div></div>'
@@ -29,10 +59,24 @@ function card(parent) {
   return { el, name, level, meter, info, next: 0 }
 }
 
+// =================================================================================
+// Avoid rewriting the DOM when a reading has stayed the same.
+//
+// @param element - DOM element whose text may need updating.
+// @param text - Plain text to display.
+// =================================================================================
 function show(element, text) {
   if (element.textContent !== text) element.textContent = text
 }
 
+// =================================================================================
+// Reconnect the meter when a track changes and display its level in decibels or
+// the reason no signal is available.
+//
+// @param row - Meter row whose track, audio nodes and displayed level are updated.
+// @param context - AudioContext used to measure the signal.
+// @param track - Current audio track, absent when the source is off.
+// =================================================================================
 function sample(row, context, track) {
   if (row.track !== track) {
     row.source?.disconnect()
@@ -62,12 +106,26 @@ function sample(row, context, track) {
   row.meter.value = Math.max(-60, db)
 }
 
+// =================================================================================
+// Watch the voice controls and page visibility. Return a cleanup function for the
+// caller to run when leaving audio.
+//
+// @param listeners - Participant list element containing the diagnostics panel.
+// @param context - Active call's AudioContext.
+// @param output - Gain node controlling local speaker volume.
+// @param peers - Live map of connection IDs to peer records.
+// @param nameOf - Function returning a display name for a peer record.
+// @param microphone - Function returning the current local microphone track, if
+//   any.
+// =================================================================================
 export function monitorVoice(listeners, context, output, peers, nameOf, microphone) {
   const panel = listeners.querySelector('#voice-diagnostics')
   const readings = panel.querySelector('#voice-readings')
   const rows = new Map()
   let timer
 
+  // Refresh meters, remove departed peers and request network statistics at most
+  // once per second per connection.
   function update() {
     const track = microphone()
     const mic = rows.get(null)
@@ -90,11 +148,23 @@ export function monitorVoice(listeners, context, output, peers, nameOf, micropho
       if (pc && !row.busy && performance.now() >= row.next) {
         row.busy = true
         row.next = performance.now() + 1000
-        pc.getStats().then(report => {
-          row.stats = describeStats(report)
-        }).catch(() => {
-          row.stats = 'Statistics unavailable'
-        }).finally(() => { row.busy = false })
+        pc.getStats().then(
+
+          // Save the latest connection summary for the next display update.
+          report => {
+            row.stats = describeStats(report)
+          }
+        ).catch(
+
+          // Show that the browser could not provide statistics for this connection.
+          () => {
+            row.stats = 'Statistics unavailable'
+          }
+        ).finally(
+
+          // Allow another request once this one has settled.
+          () => { row.busy = false }
+        )
       }
       const sending = track && peer.sender?.track === track
       show(row.info, (pc?.connectionState ?? 'waiting') + ' · Your mic ' +
@@ -102,6 +172,7 @@ export function monitorVoice(listeners, context, output, peers, nameOf, micropho
     }
   }
 
+  // Stop sampling and release all meter connections and display rows.
   function clear() {
     clearInterval(timer)
     for (const row of rows.values()) row.source?.disconnect()
@@ -109,6 +180,7 @@ export function monitorVoice(listeners, context, output, peers, nameOf, micropho
     readings.replaceChildren()
   }
 
+  // Start sampling only when the page and both enclosing panels are visible.
   function toggle() {
     clear()
     if (!listeners.open || !panel.open || document.hidden) return
@@ -122,6 +194,8 @@ export function monitorVoice(listeners, context, output, peers, nameOf, micropho
   listeners.addEventListener('toggle', toggle)
   panel.addEventListener('toggle', toggle)
   document.addEventListener('visibilitychange', toggle)
+
+  // Remove the event listeners, disconnect the meters and close diagnostics.
   return () => {
     listeners.removeEventListener('toggle', toggle)
     panel.removeEventListener('toggle', toggle)

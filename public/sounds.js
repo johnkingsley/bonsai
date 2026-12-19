@@ -1,5 +1,11 @@
+// =================================================================================
+// Load Bonsai's recorded counts and effects, play them alongside pawn movements
+// and manage the player's sound preferences.
+// =================================================================================
+
 // counts.wav keeps all 13 numbers at their original speaking speed.
 // moves.wav starts with the swap and capture chimes, each 400 ms long.
+
 const countDuration = 0.56
 const chimeDuration = 0.4
 const gateStart = 2 * chimeDuration
@@ -17,6 +23,12 @@ try {
   // Storage can be disabled in private browsing.
 }
 
+// =================================================================================
+// Stop active sounds, optionally limiting the interruption to a single buffer.
+//
+// @param buffer - Optional audio buffer to stop. Omit to stop all active game
+//   sounds.
+// =================================================================================
 function silence(buffer) {
   for (const source of active) {
     if (buffer && source.buffer !== buffer) continue
@@ -25,6 +37,12 @@ function silence(buffer) {
   }
 }
 
+// =================================================================================
+// Store a mute preference when browser storage is available.
+//
+// @param key - Browser storage key for the chosen sound setting.
+// @param value - Boolean mute preference to store.
+// =================================================================================
 function remember(key, value) {
   try {
     localStorage.setItem(key, String(value))
@@ -33,6 +51,9 @@ function remember(key, value) {
   }
 }
 
+// =================================================================================
+// Reflect both mute settings in the buttons and their accessible labels.
+// =================================================================================
 function render() {
   if (button.disabled) return
   button.setAttribute('aria-pressed', String(!muted))
@@ -42,18 +63,29 @@ function render() {
   counting.title = muted ? 'Game sounds muted' : countMuted ? 'Turn counting on' : 'Turn counting off'
 }
 
+// =================================================================================
+// Try to resume suspended playback when game sound is enabled.
+// =================================================================================
 function unlock() {
-  if (!muted && context && context.state !== 'running') context.resume().catch(() => {})
+  if (!muted && context && context.state !== 'running') context.resume().catch(
+
+    // Leave playback suspended so a later user gesture can try again.
+    () => {}
+  )
 }
 
+// =================================================================================
 // Start the audio context synchronously during the click that opens the game.
 // Fetch and decode in parallel with the request for the table.
+// =================================================================================
 export async function prepareSounds() {
   if (muted) return
   if (context) return unlock()
   try {
     context = new AudioContext()
     unlock()
+
+    // Fetch a recording and decode its audio for reuse throughout the game.
     async function load(path) {
       const response = await fetch(path)
       if (!response.ok) throw Error()
@@ -71,6 +103,10 @@ export async function prepareSounds() {
   }
 }
 
+// =================================================================================
+// Show the game sound controls once and install handlers for playback and mute
+// settings.
+// =================================================================================
 export function setupSounds() {
   if (!button.hidden) return
   button.hidden = counting.hidden = false
@@ -80,9 +116,15 @@ export function setupSounds() {
   // background tab returns. Never replay missed steps when audio resumes.
   document.addEventListener('click', unlock, true)
   document.addEventListener('keydown', unlock, true)
-  document.addEventListener('visibilitychange', () => {
-    if (document.hidden) silence()
-  })
+  document.addEventListener('visibilitychange',
+
+    // Stop playing when the page becomes hidden.
+    () => {
+      if (document.hidden) silence()
+    }
+  )
+
+  // Toggle all game sounds and persist the new setting.
   button.onclick = () => {
     muted = !muted
     if (muted) silence()
@@ -90,6 +132,8 @@ export function setupSounds() {
     render()
     remember('bonsai.gameMuted', muted)
   }
+
+  // Toggle spoken counts independently and stop any count still playing.
   counting.onclick = () => {
     countMuted = !countMuted
     if (countMuted) silence(counts)
@@ -98,15 +142,34 @@ export function setupSounds() {
   }
 }
 
+// =================================================================================
+// Schedule a slice of a recording. Offset, duration and delay are in seconds.
+//
+// @param buffer - Decoded recording containing the clip.
+// @param offset - Seconds from the beginning of the recording.
+// @param duration - Length of the clip in seconds.
+// @param delay - Seconds to wait before playback, defaulting to zero.
+// =================================================================================
 function play(buffer, offset, duration, delay = 0) {
   const source = context.createBufferSource()
   source.buffer = buffer
   source.connect(context.destination)
+
+  // Release the source from the active set when playback finishes.
   source.onended = () => active.delete(source)
   active.add(source)
   source.start(context.currentTime + delay, offset, duration)
 }
 
+// =================================================================================
+// Play the cues for a single hop using the updated pawn positions to distinguish
+// entering home from completing a color.
+//
+// @param hop - Replay hop with a pawn ID, destination and any swap or capture.
+// @param index - Zero-based hop number across the whole card, including split
+//   sevens.
+// @param pawns - Board after landing, needed when a pawn enters home.
+// =================================================================================
 export function soundMove(hop, index, pawns) {
   if (muted || !effects || context.state !== 'running' || document.hidden) return
   if (hop.swap != null) return play(effects, 0, chimeDuration)
@@ -117,21 +180,31 @@ export function soundMove(hop, index, pawns) {
   if (hop.to === 68) {
     // A split seven can switch to a partner, so check the moving pawn's color.
     const first = Math.floor(hop.id / 4) * 4
-    const full = pawns.slice(first, first + 4).every((pos) => pos >= 68)
+    const full = pawns.slice(first, first + 4).every(
+
+      // Check that each pawn of the moving color has reached its home lane.
+      (pos) => pos >= 68
+    )
     if (full) play(effects, winStart, effects.duration - fireworksDuration - winStart)
     else play(effects, bellStart, winStart - bellStart)
   }
   if (hop.hit != null) play(effects, chimeDuration, chimeDuration, 0.46)
 }
 
+// =================================================================================
 // Run the visual clock from the same timeline as the recording. Muting
 // game sounds still allows players to see the celebration.
+// =================================================================================
 export function startFireworks() {
   if (muted || !effects || context.state !== 'running') {
     const start = performance.now()
+
+    // Measure elapsed seconds with the browser clock during silent playback.
     return () => (performance.now() - start) / 1000
   }
   const start = context.currentTime
   play(effects, effects.duration - fireworksDuration, fireworksDuration)
+
+  // Read elapsed seconds directly from the audio timeline.
   return () => context.currentTime - start
 }

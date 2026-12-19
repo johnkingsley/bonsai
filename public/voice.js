@@ -1,13 +1,26 @@
+// =================================================================================
+// Connect Bonsai participants through WebRTC audio. The server exchanges
+// connection details while this tab manages the microphone and playback.
+// =================================================================================
+
 import { monitorVoice } from './diagnostics.js'
 
 const bar = document.querySelector('#voice')
 const listeners = document.querySelector('#listeners')
-document.addEventListener('click', (event) => {
-  if (!event.composedPath().includes(bar)) listeners.open = false
-})
-document.addEventListener('keydown', (event) => {
-  if (event.key === 'Escape') listeners.open = false
-})
+document.addEventListener('click',
+
+  // Close the participant list on clicks outside the audio bar.
+  (event) => {
+    if (!event.composedPath().includes(bar)) listeners.open = false
+  }
+)
+document.addEventListener('keydown',
+
+  // Dismiss the participant list with Escape.
+  (event) => {
+    if (event.key === 'Escape') listeners.open = false
+  }
+)
 const status = document.querySelector('#voice-status')
 const join = document.querySelector('#join-audio')
 const mic = document.querySelector('#mic')
@@ -15,6 +28,14 @@ const sound = document.querySelector('#sound')
 const leave = document.querySelector('#leave-audio')
 let current
 
+// =================================================================================
+// Keep a mute button's icon, tooltip and pressed state in sync.
+//
+// @param button - Button whose pressed state, title and icon are updated.
+// @param on - Whether this audio control is currently on.
+// @param label - Name of the audio control used in the tooltip.
+// @param path - SVG path data for the control's icon.
+// =================================================================================
 function toggle(button, on, label, path) {
   if (button.getAttribute('aria-pressed') === String(on)) return
   button.setAttribute('aria-pressed', on)
@@ -23,6 +44,14 @@ function toggle(button, on, label, path) {
     <path d="${path}"/>${on ? '' : '<path d="M3 3L21 21"/>'}</svg>`
 }
 
+// =================================================================================
+// Update voice controls as room membership changes and offer audio only in
+// browsers with the required features.
+//
+// @param room - Latest room view with the local participant's membership status.
+// @param api - Function for sending voice requests to the server.
+// @param toast - Function for showing a temporary message to the user.
+// =================================================================================
 export function setupVoice(room, api, toast) {
   if (!room.joined) {
     current?.stop()
@@ -43,6 +72,8 @@ export function setupVoice(room, api, toast) {
     join.title = 'Voice chat unavailable in this browser'
     return
   }
+
+  // Start audio during the join click and explain any startup failure.
   join.onclick = () => {
     try {
       start(room, api, toast)
@@ -52,6 +83,14 @@ export function setupVoice(room, api, toast) {
   }
 }
 
+// =================================================================================
+// Create the call's audio mixer, peer connections and controls, then begin
+// exchanging connection details with the server.
+//
+// @param room - Room snapshot for the participant joining audio.
+// @param api - Function for exchanging voice signals with the server.
+// @param toast - Function for showing microphone or connection errors.
+// =================================================================================
 function start(room, api, toast) {
   const context = new AudioContext()
   const output = context.createGain()
@@ -60,15 +99,33 @@ function start(room, api, toast) {
   const pending = []
   let id, iceServers, turnExpires, track, timer, stopped = false
   let lastSuccess = Date.now()
+
+  // Use the participant's current display name in status and diagnostics.
   const nameOf = peer => peer.name
-  const stopMonitor = monitorVoice(listeners, context, output, peers, nameOf, () => track)
-  current = { stop, update(next) { room = next } }
+  const stopMonitor = monitorVoice(listeners, context, output, peers, nameOf,
+
+    // Supply the current microphone track even if the user switched it mid-call.
+    () => track
+  )
+  current = {
+    stop,
+
+    // Keep the call's room reference current across game updates.
+    update(next) { room = next }
+  }
   join.hidden = true
   listeners.hidden = mic.hidden = sound.hidden = leave.hidden = false
+
+  // End this tab's participation when the player leaves audio.
   leave.onclick = () => stop()
   window.addEventListener('pagehide', stop)
-  context.resume().catch(() => toast('Tap the speaker to hear voice chat.'))
+  context.resume().catch(
 
+    // Suggest a speaker tap when the browser blocks initial playback.
+    () => toast('Tap the speaker to hear voice chat.')
+  )
+
+  // Show who is connected, who is muted and whether the call is still joining.
   function render() {
     if (stopped) return
     toggle(mic, !!track, 'Microphone', 'M9 5a3 3 0 016 0v6a3 3 0 01-6 0zM5 10v1a7 7 0 0014 0v-1M12 18v4M9 22h6')
@@ -84,6 +141,8 @@ function start(room, api, toast) {
     if (status.textContent !== message) status.textContent = message
   }
 
+  // Disconnect one participant's audio and release the corresponding WebRTC
+  // connection.
   function close(peer) {
     if (peer.player) peer.player.srcObject = null
     peer.source?.disconnect()
@@ -91,6 +150,7 @@ function start(room, api, toast) {
     if (peers.get(peer.id) === peer) peers.delete(peer.id)
   }
 
+  // End polling, release local and remote media and notify the room of departure.
   function stop() {
     if (stopped) return
     stopped = true
@@ -100,26 +160,41 @@ function start(room, api, toast) {
     track?.stop()
     for (const peer of peers.values()) close(peer)
     context.close()
-    if (id) api('voice', { id, leave: true }).catch(() => {})
+    if (id) api('voice', { id, leave: true }).catch(
+
+      // Allow local cleanup to finish even if the server misses the leave request.
+      () => {}
+    )
     current = null
     setupVoice(room, api, toast)
   }
 
+  // Change the output volume without altering the outgoing microphone.
   sound.onclick = () => {
-    context.resume().catch(() => toast('Playback unavailable.'))
+    context.resume().catch(
+
+      // Report that the browser could not resume audio output.
+      () => toast('Playback unavailable.')
+    )
     output.gain.value = output.gain.value ? 0 : 1
     render()
   }
 
+  // Attach or remove the microphone on existing connections without renegotiating.
   function setTrack(next) {
     track?.stop()
     track = next
     render()
     for (const peer of peers.values()) {
-      if (peer.sender) peer.sender.replaceTrack(track || null).catch(() => close(peer))
+      if (peer.sender) peer.sender.replaceTrack(track || null).catch(
+
+        // Drop a connection that cannot switch tracks so polling can recreate it.
+        () => close(peer)
+      )
     }
   }
 
+  // Release the live mic or request permission to start a new audio track.
   mic.onclick = async () => {
     if (track) return setTrack(null)
     if (!navigator.mediaDevices?.getUserMedia) return toast('Microphone access requires HTTPS or localhost.')
@@ -130,6 +205,8 @@ function start(room, api, toast) {
       })
       const next = stream.getAudioTracks()[0]
       if (stopped) return next.stop()
+
+      // Clear the microphone when the device stops supplying audio.
       next.onended = () => {
         if (track === next) setTrack(null)
       }
@@ -141,13 +218,16 @@ function start(room, api, toast) {
     }
   }
 
-  // The lower connection ID offers, including between two viewers. Negotiate audio in both directions once so muting
-  // and releasing the microphone never requires a new offer.
+  // The peer with the lower connection ID sends the offer, even between viewers.
+  // Negotiate two-way audio once so releasing the microphone or muting it
+  // does not require another offer.
   async function connect(peer, offer) {
     const pc = peer.pc = new RTCPeerConnection({ iceServers })
     peer.started = Date.now()
     peer.round = offer?.round ?? crypto.getRandomValues(new Uint32Array(4)).join('-')
     pc.onconnectionstatechange = render
+
+    // Route an incoming audio track through the shared speaker control.
     pc.ontrack = ({ track }) => {
       if (pc.signalingState === 'closed' || track.kind !== 'audio') return
       const stream = new MediaStream([track])
@@ -169,21 +249,29 @@ function start(room, api, toast) {
     // Send a single description including ICE candidates. Bound the wait
     // when a network blocks the configured STUN server.
     if (pc.iceGatheringState !== 'complete') {
-      await new Promise((resolve) => {
-        const timeout = setTimeout(resolve, 3500)
-        pc.onicegatheringstatechange = () => {
-          if (pc.iceGatheringState === 'complete') {
-            clearTimeout(timeout)
-            resolve()
+      await new Promise(
+
+        // Wait up to 3.5 seconds for the browser to gather connection candidates.
+        (resolve) => {
+          const timeout = setTimeout(resolve, 3500)
+
+          // Finish waiting early once the browser has gathered all candidates.
+          pc.onicegatheringstatechange = () => {
+            if (pc.iceGatheringState === 'complete') {
+              clearTimeout(timeout)
+              resolve()
+            }
           }
         }
-      })
+      )
     }
     if (peers.get(peer.id) === peer) {
       pending.push({ to: peer.id, round: peer.round, sdp: pc.localDescription.sdp })
     }
   }
 
+  // Compare a remote participant's latest signal with the current connection and
+  // start, answer or retry the negotiation as needed.
   async function sync(remote) {
     const { signal } = remote
     let peer = peers.get(remote.id)
@@ -210,12 +298,18 @@ function start(room, api, toast) {
     }
   }
 
+  // Exchange pending signals, refresh relay credentials and reconcile the peer
+  // list. Retry briefly before giving up on a lost connection.
   async function poll() {
     try {
       const signal = pending[0]
       const result = await api('voice', { join: !id, id, turnExpires, mic: !!track, signal }, AbortSignal.timeout(8000))
       if (stopped) {
-        if (!id && result.id) api('voice', { id: result.id, leave: true }).catch(() => {})
+        if (!id && result.id) api('voice', { id: result.id, leave: true }).catch(
+
+          // Ignore a failed cleanup request if the user left while joining.
+          () => {}
+        )
         return
       }
       if (result.ended) {
@@ -237,7 +331,11 @@ function start(room, api, toast) {
         }
       }
       for (const peer of peers.values()) {
-        if (!result.peers.some((p) => p.id === peer.id)) close(peer)
+        if (!result.peers.some(
+
+          // Check whether this connection still appears in the server's participant list.
+          (p) => p.id === peer.id
+        )) close(peer)
       }
       await Promise.all(result.peers.map(sync))
       render()

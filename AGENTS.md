@@ -20,18 +20,26 @@ These instructions apply throughout the repository, including browser, server, a
 
 ## Document every JavaScript file and function
 
-- Start each `.js` file with a comment block explaining what the file does and how it fits into Bonsai. Place it before imports or executable code.
+- Start each `.js` file with a `//` comment block explaining what the file does and how it fits into Bonsai. Put matching equals-sign separators above and below the description, then leave a blank line before the rest of the file.
 - Leave a blank line before each function's comment block. Put the block immediately above the function, with no blank line between the comment and the code. This applies to declarations, methods, function expressions, arrow functions, nested helpers, and callbacks.
-- Write each function description using `//` lines. Frame it with matching `//` separator lines made of equals signs, as shown below. Indent the entire block to match the function.
+- Write each function description using `//` lines and indent it to match the function.
+- Use the same separators for **top-level functions**. This includes function declarations at file scope and functions assigned directly to file-level variables, including arrow functions.
+- Inside each top-level function's comment block, document every parameter in signature order using `// @param name - description`. Explain what the caller supplies, including units, optional values, defaults and any changes the function makes to the input. For destructured inputs, explain the fields or positions. Omit the parameter list when the function takes no arguments.
+- Use plain `//` comments without separators for nested helpers, methods, callbacks, event handlers and immediately invoked functions, even when the surrounding statement is at file scope.
 - For an inline callback, place its comment block immediately above the callback inside the call, or extract a named helper.
 - Write in plain language for someone unfamiliar with the code. Explain the function's purpose and any important inputs, return values, side effects, assumptions, or unusual game rules. Explain why tricky logic is needed and keep comments accurate as behavior changes.
 
 ```js
+// =================================================================================
 // This module measures distances on the Bonsai board for bot strategy.
+// =================================================================================
 
 // =================================================================================
 // Count forward steps between two track positions.
 // Adding the track length handles moves that cross position zero.
+//
+// @param from - Starting track hole, numbered 0 through 67.
+// @param to - Destination track hole, numbered 0 through 67.
 // =================================================================================
 function distance(from, to) {
   return (to - from + 68) % 68

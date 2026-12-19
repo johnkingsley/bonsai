@@ -1,20 +1,68 @@
+// =================================================================================
+// Define the shared board geometry and generate legal paths for both human and
+// bot turns. Pawn positions use the numbering described in game.js.
+// =================================================================================
+
+// =================================================================================
 // Card IDs 0–51 encode four suits of 13 ranks. Both Jokers (52 and 53) have rank 0.
+//
+// @param c - Card ID from 0 to 53, including both Jokers.
+// =================================================================================
 export const rank = (c) => (c >= 52 ? 0 : (c % 13) + 1)
+
+// =================================================================================
+// Count forward by seats, wrapping around the table.
+//
+// @param g - Game supplying the number of seats.
+// @param i - Zero-based seat to count from.
+// @param d - Number of seats to advance, defaulting to one.
+// =================================================================================
 export const next = (g, i, d = 1) => (i + d) % g.n
 
+// =================================================================================
 // The offset is the first hole past a start. Two players sit opposite each other.
+//
+// @param n - Number of seats at the table.
+// @param i - Zero-based seat whose start anchors the track position.
+// =================================================================================
 export const offset = (n, i) => 17 * (n === 2 ? 2 * i : i)
 
-export const done = (p, i) => p.slice(i * 4, i * 4 + 4).every((v) => v >= 68)
+// =================================================================================
+// Check whether all four pawns belonging to a seat are home.
+//
+// @param p - Board positions indexed by pawn ID.
+// @param i - Zero-based seat whose four pawns to check.
+// =================================================================================
+export const done = (p, i) => p.slice(i * 4, i * 4 + 4).every(
 
+  // Positions starting at 68 are in the private home lane.
+  (v) => v >= 68
+)
+
+// =================================================================================
 // After filling home, a player controls the opposite seat’s pawns. Recheck this
 // after each part of a seven because control can change during the move.
+//
+// @param g - Game supplying the current turn and player count.
+// @param p - Board to inspect, defaulting to the live pawns. A split seven can
+//   supply an intermediate board.
+// =================================================================================
 export function owner(g, p = g.pawns) {
   return g.n === 4 && done(p, g.turn) ? next(g, g.turn, 2) : g.turn
 }
 
+// =================================================================================
 // Try a move on a copy of the board. Return undefined if any step is blocked.
+// Append hop details to motion when the caller requests a replay.
 // A start sits between two track holes. Each color has a private home lane.
+//
+// @param g - Game supplying the player count for start positions.
+// @param p - Starting board, copied before moving any pawns.
+// @param id - Index of the moving pawn in the board array.
+// @param steps - Signed distance in holes. Negative values move backward.
+// @param sweep - Whether to capture every pawn crossed, as a seven does.
+// @param motion - Optional array to which each simulated hop is appended.
+// =================================================================================
 export function advance(g, p, id, steps, sweep, motion) {
   const color = id >> 2,
     base = offset(g.n, color)
@@ -32,7 +80,11 @@ export function advance(g, p, id, steps, sweep, motion) {
     } else {
       pos = (pos + 1) % 68
       if (pos === base) pos = 68
-      else if (pos % 17 === 0 && p.some((v, k) => v === -1 && offset(g.n, k >> 2) === pos)) return
+      else if (pos % 17 === 0 && p.some(
+
+        // Check whether a pawn on its start blocks entry to this side of the track.
+        (v, k) => v === -1 && offset(g.n, k >> 2) === pos
+      )) return
     }
     let hit
     if (pos >= 68) {
@@ -52,8 +104,16 @@ export function advance(g, p, id, steps, sweep, motion) {
   return q
 }
 
+// =================================================================================
 // Yield complete ways to play rank r. Each step stores the resulting pawn array
 // in p so the client can preview a move before committing it.
+//
+// @param g - Game supplying the active seat and table layout.
+// @param r - Rank to play, from 1 to 13 or 0 for a Joker.
+// @param p - Starting positions, defaulting to the game's current board.
+// @param left - Steps still available when splitting a seven, initially seven.
+// @param used - Pawn IDs already moved during this seven, initially empty.
+// =================================================================================
 export function* moves(g, r, p = g.pawns, left = 7, used = []) {
   const c = owner(g, p),
     first = c * 4

@@ -1,9 +1,24 @@
+// =================================================================================
+// Configure the optional TURN relay used when browsers need help connecting to
+// each other for Bonsai voice chat.
+// =================================================================================
+
 import { createHmac } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 
+// =================================================================================
+// Return null when TURN is disabled. Otherwise validate the relay settings and
+// load the signing key once for the credential issuer.
+//
+// @param { TURN_HOST, TURN_PORT, TURN_SECRET_FILE } - Environment settings with
+//   the relay hostname, port string (default 3478) and path to the signing secret.
+//   Omit both host and file to disable TURN.
+// =================================================================================
 export function configureTurn({ TURN_HOST: host, TURN_PORT: port = '3478', TURN_SECRET_FILE: file }) {
   if (host === undefined && file === undefined) return null
   if (!file || !host || host.length > 253 || !host.split('.').every(
+
+    // Check the length and allowed characters of each hostname component.
     (label) => /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/i.test(label)
   )) throw Error('TURN requires a valid TURN_HOST and TURN_SECRET_FILE')
   if (!/^[1-9][0-9]{0,4}$/.test(port) || Number(port) > 65535 ||
@@ -18,6 +33,8 @@ export function configureTurn({ TURN_HOST: host, TURN_PORT: port = '3478', TURN_
     `turns:${host}:5349?transport=tcp`,
   ]
 
+  // Issue ten-minute relay credentials and track their expiry on the voice session.
+  // Renew with two minutes left and skip acknowledged credentials.
   return function credentials(uid, self, acknowledged, now = Date.now()) {
     const seconds = Math.floor(now / 1000)
     if (!self.turnExpires || self.turnExpires <= seconds + 120) {

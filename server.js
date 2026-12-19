@@ -1,6 +1,9 @@
+// =================================================================================
 // HTTP server and SQLite storage. The browser sends an operation (op) to /api.
 // Each room contains the seats, host, revision and optional game state (r.g).
 // Game rules live in game.js. Only view() prepares private game data for a player.
+// =================================================================================
+
 import { createServer } from 'node:http'
 import { readFileSync, mkdirSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
@@ -46,25 +49,63 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS hosts ON rooms(host);
 `)
 
+// =================================================================================
+// Prepare a SQLite statement for binding values at the point of use.
+//
+// @param sql - SQL statement with placeholders for values supplied at execution
+//   time.
+// =================================================================================
 const query = (sql) => db.prepare(sql)
 // Existing accounts and outstanding invitations receive the least privileged role.
 for (const table of ['users', 'registration_invites']) {
   if (
     !query(`PRAGMA table_info(${table})`)
       .all()
-      .some((column) => column.name === 'role')
+      .some(
+
+        // Check whether this table already has the role column before migrating it.
+        (column) => column.name === 'role'
+      )
   ) {
     db.exec(`ALTER TABLE ${table} ADD COLUMN role TEXT NOT NULL DEFAULT 'team_lead'
       CHECK(role IN ('team_lead', 'admin'))`)
   }
 }
+
+// =================================================================================
+// Generate a random 32-byte token as hexadecimal text.
+// =================================================================================
 const secret = () => randomBytes(32).toString('hex')
+
+// =================================================================================
+// Produce a stable SHA-256 digest for looking up a secret by its hash.
+//
+// @param value - Value to hash, such as an invitation token or recovery secret.
+// =================================================================================
 const digest = (value) => createHash('sha256').update(value).digest('hex')
 
+// =================================================================================
+// Identify occupied guest seats eligible for recovery by the host.
 // Accounts use email addresses as IDs. Guests have random IDs.
+//
+// @param player - Seat record, possibly empty.
+// @param host - User ID of the room host, who is excluded from guest recovery.
+// =================================================================================
 const guestSeat = (player, host) => player?.uid !== host && !!player?.uid && !player.uid.includes('@')
+
+// =================================================================================
+// Derive the password key asynchronously so other requests can continue.
+//
+// @param pass - Password supplied during registration or login.
+// @param salt - Per-account salt used to derive the password key.
+// =================================================================================
 const key = (pass, salt) => promisify(scrypt)(pass, salt, 64)
 
+// =================================================================================
+// Normalize an account address and reject malformed or oversized input.
+//
+// @param value - Submitted email address before trimming and lowercasing.
+// =================================================================================
 function accountEmail(value) {
   const email = String(value).trim().toLowerCase()
   check(
@@ -74,8 +115,15 @@ function accountEmail(value) {
   return email
 }
 
+// =================================================================================
 // Admins can invite team leads. Only the server console can issue an admin invitation.
 // Only the digest is stored. Reissuing for the same address replaces the old code.
+//
+// @param command - Operation to perform, either invite, invite-admin or revoke.
+// @param address - Email address of the invitation recipient.
+// @param site - Optional site URL for building a full link. Omit to return just
+//   the invitation code when issuing one.
+// =================================================================================
 function manageInvite(command, address, site) {
   const email = accountEmail(address)
   if (command === 'revoke') {
@@ -143,20 +191,43 @@ for (const [name, type] of Object.entries({
   files['/' + name] = [type, readFileSync('public/' + name)]
 }
 
+// =================================================================================
+// Stop an invalid operation with a message that can be shown to the client.
+//
+// @param ok - Condition that must hold for processing to continue.
+// @param msg - Client-facing message to use if the check fails.
+// =================================================================================
 function check(ok, msg) {
   if (!ok) throw Object.assign(Error(msg), { client: true })
 }
+
+// =================================================================================
+// Validate the length of a display name or game title and trim surrounding space.
+//
+// @param v - Submitted player name or game title, up to 24 characters before
+//   trimming.
+// =================================================================================
 function clean(v) {
   check(typeof v === 'string' && v.trim() && v.length <= 24, 'Enter a name up to 24 characters.')
   return v.trim()
 }
 
+// =================================================================================
+// Persist the room as a single JSON snapshot.
 // Every visible change increments the revision checked by polling clients.
+//
+// @param r - Room to persist. Its revision increases in place.
+// =================================================================================
 function save(r) {
   r.rev++
   query('INSERT OR REPLACE INTO rooms VALUES(?,?,?)').run(r.code, r.host, JSON.stringify(r))
 }
 
+// =================================================================================
+// Load a room by code and restore missing seat and viewer data from older saves.
+//
+// @param code - Invitation code identifying the stored room.
+// =================================================================================
 function getRoom(code) {
   const row = query('SELECT state FROM rooms WHERE code=?').get(String(code))
   check(row, 'Game not found. Check your invite code.')
@@ -165,20 +236,36 @@ function getRoom(code) {
   while (room.players.length < room.n) room.players.push(null)
   room.viewers ??= []
   // Older spectator hosts had no entry of their own.
-  if (!room.g && ![...room.players, ...room.viewers].some((p) => p?.uid === room.host)) {
+  if (!room.g && ![...room.players, ...room.viewers].some(
+
+    // Look for an existing host entry before adding a spectator.
+    (p) => p?.uid === room.host
+  )) {
     const name = query('SELECT name FROM users WHERE email=?').get(room.host)?.name || 'Host'
     room.viewers.push({ uid: room.host, name })
   }
   return room
 }
 
+// =================================================================================
+// Require a future timestamp in milliseconds within the JavaScript date range.
+//
+// @param time - Proposed meeting time in milliseconds since the Unix epoch.
+// =================================================================================
 function meetingTime(time) {
   check(Number.isSafeInteger(time) && time > Date.now() && time < 8.64e15,
     'Choose a future date and time.')
   return time
 }
 
+// =================================================================================
+// Apply the host's lobby edits and keep displaced human players as viewers.
 // Seat and viewer indices are valid only for the revision the host edited.
+//
+// @param r - Lobby snapshot whose settings and participants may change in place.
+// @param b - Host's requested changes to names, time, table size or seat
+//   assignments.
+// =================================================================================
 function configure(r, b) {
   if (b.title !== undefined) r.name = clean(b.title)
   if (b.time !== undefined) {
@@ -186,7 +273,11 @@ function configure(r, b) {
     r.time = meetingTime(b.time)
   }
   if (b.name !== undefined) {
-    const host = [...r.players, ...r.viewers].find((p) => p?.uid === r.host)
+    const host = [...r.players, ...r.viewers].find(
+
+      // Find the host in either list before renaming them.
+      (p) => p?.uid === r.host
+    )
     host.name = clean(b.name)
   }
   const before = r.players.slice()
@@ -216,28 +307,66 @@ function configure(r, b) {
       if (previous && !previous.bot) r.viewers.push(previous)
     }
   }
-  const people = [...r.players, ...r.viewers].filter((p) => p?.uid)
-  const names = new Set(people.map((p) => p.name))
+  const people = [...r.players, ...r.viewers].filter(
+
+    // Collect human participants across both seats and the audience.
+    (p) => p?.uid
+  )
+  const names = new Set(people.map(
+
+    // Use display names as keys to detect duplicates.
+    (p) => p.name
+  ))
   check(names.size === people.length, 'That name is taken.')
   // A viewer with a bot's usual name must not block the host from adding it.
-  r.players.forEach((p, i) => {
-    if (!p?.bot) return
-    const name = ['Aki', 'Sora', 'Ren', 'Hana'][i]
-    p.name = name + ' (bot)'
-    for (let n = 2; names.has(p.name); n++) p.name = name + ' ' + n + ' (bot)'
-  })
+  r.players.forEach(
+
+    // Give each bot a seat-specific name and add a number when a human already uses
+    // it.
+    (p, i) => {
+      if (!p?.bot) return
+      const name = ['Aki', 'Sora', 'Ren', 'Hana'][i]
+      p.name = name + ' (bot)'
+      for (let n = 2; names.has(p.name); n++) p.name = name + ' ' + n + ' (bot)'
+    }
+  )
   // Recovery links belong to the original seat. Audio follows the person.
-  before.forEach((p, i) => {
-    if (p && p !== r.players[i]) delete p.recovery
-  })
+  before.forEach(
+
+    // Invalidate the old recovery link when a person changes seats.
+    (p, i) => {
+      if (p && p !== r.players[i]) delete p.recovery
+    }
+  )
 }
 
+// =================================================================================
+// Find a participant by identity, including hosts of older rooms who watch.
+//
+// @param r - Room whose seats, viewers and host to search.
+// @param uid - Account or guest ID to find, if signed in.
+// =================================================================================
 function member(r, uid) {
   if (!uid) return
-  return r.players.find((p) => p?.uid === uid) ?? r.viewers.find((p) => p.uid === uid) ??
+  return r.players.find(
+
+    // Check occupied seats for the current identity.
+    (p) => p?.uid === uid
+  ) ?? r.viewers.find(
+
+    // Check spectators if the participant has no seat.
+    (p) => p.uid === uid
+  ) ??
     (uid === r.host ? { name: 'Host' } : undefined)
 }
 
+// =================================================================================
+// Build a compact listing of the room, occupancy and game status.
+//
+// @param { code, name, time, n, players, g } - Room fields for the listing. Code
+//   and name identify the game, time gives its timestamp, n is capacity, players
+//   holds the seats and g is the optional game state.
+// =================================================================================
 function summary({ code, name, time, n, players, g }) {
   return {
     code,
@@ -254,21 +383,39 @@ function summary({ code, name, time, n, players, g }) {
 const presence = new Map()
 const playerWindow = 15000
 const viewerWindow = 10000
-setInterval(() => {
-  const now = Date.now()
-  for (const [code, people] of presence) {
-    for (const [uid, seen] of people) {
-      if (seen <= now - playerWindow) people.delete(uid)
-    }
-    if (!people.size) presence.delete(code)
-  }
-}, 10000).unref()
+setInterval(
 
+  // Remove inactive participants from presence tracking and drop empty rooms.
+  () => {
+    const now = Date.now()
+    for (const [code, people] of presence) {
+      for (const [uid, seen] of people) {
+        if (seen <= now - playerWindow) people.delete(uid)
+      }
+      if (!people.size) presence.delete(code)
+    }
+  }, 10000).unref()
+
+// =================================================================================
 // Send only the requesting player’s hand and legal moves. The deck, other hands
 // and private exchange selections stay on the server.
+//
+// @param r - Current room with its private server state.
+// @param uid - Identity requesting the view, which determines what may be shown.
+// @param rev - Optional last revision seen by the browser. A match allows a
+//   shorter response.
+// =================================================================================
 function view(r, uid, rev) {
-  const me = r.players.findIndex((x) => x?.uid === uid)
-  const viewer = r.viewers.findIndex((p) => p.uid === uid)
+  const me = r.players.findIndex(
+
+    // Locate the requesting player's seat or return -1 for an observer.
+    (x) => x?.uid === uid
+  )
+  const viewer = r.viewers.findIndex(
+
+    // Find the viewer's position in the lobby list.
+    (p) => p.uid === uid
+  )
   const now = Date.now()
   if (viewer >= 0 || (me >= 0 && r.g && r.g.winner == null)) {
     if (!presence.has(r.code)) presence.set(r.code, new Map())
@@ -277,8 +424,16 @@ function view(r, uid, rev) {
   const result = {}
   if (r.g && r.g.winner == null && (uid === r.host || viewer >= 0)) {
     const seen = presence.get(r.code)
-    result.activeViewers = r.viewers.filter((p) => seen?.get(p.uid) > now - viewerWindow)
-      .map((p) => p.name + (p.uid === uid ? ' (you)' : ''))
+    result.activeViewers = r.viewers.filter(
+
+      // Include only spectators who polled within the viewer activity window.
+      (p) => seen?.get(p.uid) > now - viewerWindow
+    )
+      .map(
+
+        // Mark the requesting viewer in the active audience list.
+        (p) => p.name + (p.uid === uid ? ' (you)' : '')
+      )
   }
   if (rev === r.rev) return { same: true, ...result }
   const room = {
@@ -287,23 +442,43 @@ function view(r, uid, rev) {
     me,
     rev: r.rev,
     host: uid === r.host,
-    players: r.players.map((x) => x?.name ?? null),
+    players: r.players.map(
+
+      // Preserve open seats as null while exposing only each player's display name.
+      (x) => x?.name ?? null
+    ),
   }
   room.joined = me >= 0 || viewer >= 0 || room.host
   if (!r.g) {
     room.scheduled = r.scheduled
-    room.bots = r.players.map((p) => !!p?.bot)
+    room.bots = r.players.map(
+
+      // Identify computer seats for the host's lobby controls.
+      (p) => !!p?.bot
+    )
     room.viewer = viewer
-    room.viewers = r.viewers.map((p) => p.name)
+    room.viewers = r.viewers.map(
+
+      // List viewers by name without exposing their account identifiers.
+      (p) => p.name
+    )
   }
-  if (room.host && r.g?.winner == null) room.recoverable = r.players.map((p) => guestSeat(p, r.host))
+  if (room.host && r.g?.winner == null) room.recoverable = r.players.map(
+
+    // Tell the host which seats can receive a private recovery link.
+    (p) => guestSeat(p, r.host)
+  )
   if (r.g && room.joined) {
     const { hands, deck, passes, played, ...state } = r.g
     const options = me >= 0 ? choices(r.g, me) : {}
     const hand = hands[me] ?? []
     room.game = {
       ...state,
-      counts: hands.map((h) => h.length),
+      counts: hands.map(
+
+        // Report hand sizes without revealing other players' cards.
+        (h) => h.length
+      ),
       passed: passes.map(Boolean),
       hand,
       options,
@@ -313,14 +488,22 @@ function view(r, uid, rev) {
   return room
 }
 
+// =================================================================================
 // Resolve computer exchanges immediately. Return true if a bot should play next.
+//
+// @param r - Room whose pending bot exchanges may be applied in place.
+// =================================================================================
 function bots(r) {
   const g = r.g
   if (!g || g.winner != null) return false
   if (g.exchange) {
-    r.players.forEach((p, i) => {
-      if (p.bot && !g.passes[i]) bot(g, i)
-    })
+    r.players.forEach(
+
+      // Submit each bot's pass once while the table waits for exchanges.
+      (p, i) => {
+        if (p.bot && !g.passes[i]) bot(g, i)
+      }
+    )
   }
   return !g.exchange && r.players[g.turn].bot
 }
@@ -328,20 +511,33 @@ function bots(r) {
 // Schedule one move at a time per room so people can follow computer turns.
 const pending = new Set()
 
+// =================================================================================
+// Wait for playback before running the next bot. Track pending rooms to avoid
+// scheduling two moves for the same turn.
+//
+// @param r - Room to check for bot exchanges and a possible computer turn.
+// =================================================================================
 function queue(r) {
   if (pending.has(r.code) || !bots(r)) return
   pending.add(r.code)
   const motion = r.g.history[0]?.motion ?? []
-  const playback = motion.reduce((total, hop) => total + hop.duration, 0)
-  setTimeout(() => {
-    pending.delete(r.code)
-    const current = getRoom(r.code)
-    if (!bots(current)) return
-    bot(current.g, current.g.turn)
-    current.lastMove = Date.now()
-    queue(current)
-    save(current)
-  }, 1100 + playback)
+  const playback = motion.reduce(
+
+    // Accumulate the duration of every hop in milliseconds.
+    (total, hop) => total + hop.duration, 0)
+  setTimeout(
+
+    // Reload the room after the delay, recheck whose turn it is and save the bot's
+    // move.
+    () => {
+      pending.delete(r.code)
+      const current = getRoom(r.code)
+      if (!bots(current)) return
+      bot(current.g, current.g.turn)
+      current.lastMove = Date.now()
+      queue(current)
+      save(current)
+    }, 1100 + playback)
 }
 
 // Resume any pending computer turns after a server restart.
@@ -350,13 +546,27 @@ for (const row of query(
 ).all())
   queue(JSON.parse(row.state))
 
-setInterval(() => {
-  query('DELETE FROM sessions WHERE expires<?').run(Date.now())
-  query('DELETE FROM registration_invites WHERE expires<=?').run(Date.now())
-}, 60000).unref()
+setInterval(
 
+  // Purge expired sessions and unused invitations from SQLite.
+  () => {
+    query('DELETE FROM sessions WHERE expires<?').run(Date.now())
+    query('DELETE FROM registration_invites WHERE expires<=?').run(Date.now())
+  }, 60000).unref()
+
+// =================================================================================
+// Bind a borrowed browser tab's guest key to one room for session lookup.
+//
+// @param code - Room code restricting the session to one game.
+// @param key - Random guest key supplied by the borrowed tab.
+// =================================================================================
 const guestToken = (code, key) => 'guest:' + digest(code + ':' + key)
 
+// =================================================================================
+// Look up the unexpired account or guest session named by the cookie.
+//
+// @param req - Incoming request carrying the optional Bonsai session cookie.
+// =================================================================================
 function sessionFor(req) {
   const token = req.headers.cookie?.match(/(?:^|; *)bonsai=([a-f0-9]{64})(?:;|$)/)?.[1]
   const session =
@@ -364,13 +574,24 @@ function sessionFor(req) {
   return { token, uid: session?.uid }
 }
 
+// =================================================================================
 // Look up the current role on every protected request, including existing sessions.
+//
+// @param uid - Current identity whose stored role must grant administrator access.
+// =================================================================================
 function requireAdmin(uid) {
   if (!uid || !query("SELECT 1 FROM users WHERE email=? AND role='admin'").get(uid)) {
     throw Object.assign(Error('Administrator access required.'), { client: true, status: 403 })
   }
 }
 
+// =================================================================================
+// Authorize administrative changes and build the requested account directory or
+// activity overview.
+//
+// @param uid - Identity requesting access to the administration tools.
+// @param b - Request containing the admin operation and its fields or filters.
+// =================================================================================
 function administration(uid, b) {
   requireAdmin(uid)
   if (b.op === 'adminInvite') return { invite: manageInvite('invite', b.email) }
@@ -391,7 +612,11 @@ function administration(uid, b) {
   }
   check(b.op === 'adminList', 'Unknown admin action.')
   const users = b.statsOnly ? [] : query('SELECT email,name,role FROM users ORDER BY name COLLATE NOCASE,email').all()
-  const accounts = new Map(users.map((user) => [user.email, { ...user, games: [] }]))
+  const accounts = new Map(users.map(
+
+    // Index users by email so scheduled games can be attached to each participant.
+    (user) => [user.email, { ...user, games: [] }]
+  ))
   const stats = { playing: 0, active: 0, inactive: 0, waiting: 0, upcoming: 0, finished: 0 }
   const games = []
   const playersOnline = new Set()
@@ -404,8 +629,16 @@ function administration(uid, b) {
     // Count each game once, including instant games and tables with bots.
     if (status === 'Playing') {
       const seen = presence.get(room.code)
-      const players = room.players.filter(p => p && !p.bot && seen?.get(p.uid) > now - playerWindow)
-      const viewers = (room.viewers ?? []).filter(p => seen?.get(p.uid) > now - viewerWindow)
+      const players = room.players.filter(
+
+        // Count recently active human players, excluding bots and empty seats.
+        p => p && !p.bot && seen?.get(p.uid) > now - playerWindow
+      )
+      const viewers = (room.viewers ?? []).filter(
+
+        // Count spectators who recently checked this room.
+        p => seen?.get(p.uid) > now - viewerWindow
+      )
       for (const p of players) playersOnline.add(p.uid)
       for (const p of viewers) viewersOnline.add(p.uid)
       stats.playing++
@@ -421,7 +654,12 @@ function administration(uid, b) {
     else if (room.scheduled !== false && time > now) stats.upcoming++
     else stats.waiting++
 
-    if (b.statsOnly || room.scheduled === false || (room.scheduled == null && room.players.some((p) => p?.bot))) continue
+    if (b.statsOnly || room.scheduled === false || (room.scheduled == null && room.players.some(
+
+      // Recognize older practice rooms by their bot seats when the schedule flag is
+      // missing.
+      (p) => p?.bot
+    ))) continue
     for (const player of [...room.players, ...(room.viewers ?? [])]) {
       if (!player) continue
       accounts.get(player.uid)?.games.push({
@@ -446,14 +684,27 @@ function administration(uid, b) {
 
 // Chat is delivered by room polls without changing the revision of a move.
 const chats = new Map()
-setInterval(() => {
-  for (const [code, messages] of chats) {
-    if (messages.at(-1).expires <= Date.now()) chats.delete(code)
-  }
-}, 10000).unref()
+setInterval(
 
+  // Release a room's chat buffer once even the newest message has expired.
+  () => {
+    for (const [code, messages] of chats) {
+      if (messages.at(-1).expires <= Date.now()) chats.delete(code)
+    }
+  }, 10000).unref()
+
+// =================================================================================
+// Return messages still visible in this room that follow the client's last ID.
+//
+// @param code - Room code selecting the message buffer.
+// @param after - Last message ID received by the client.
+// =================================================================================
 function recentChat(code, after) {
-  return (chats.get(code) || []).filter((m) => m.id > after && m.expires > Date.now())
+  return (chats.get(code) || []).filter(
+
+    // Skip expired messages and those already delivered.
+    (m) => m.id > after && m.expires > Date.now()
+  )
 }
 
 // Voice is ephemeral. Keep one connection per participant, separate from game revisions.
@@ -462,6 +713,9 @@ const calls = new Map()
 const turn = configureTurn(process.env)
 const iceServers = JSON.parse(process.env.ICE_SERVERS || '[{"urls":"stun:stun.l.google.com:19302"}]')
 
+// =================================================================================
+// Remove expired voice participants and discard calls with nobody left.
+// =================================================================================
 function expireCalls() {
   for (const [code, call] of calls) {
     for (const [uid, peer] of call) {
@@ -472,6 +726,16 @@ function expireCalls() {
 }
 setInterval(expireCalls, 5000).unref()
 
+// =================================================================================
+// Manage one participant's voice session, relay WebRTC descriptions to the
+// intended peer and return the current participants and relay settings.
+//
+// @param r - Room containing the call.
+// @param uid - Account or guest ID identifying the participant.
+// @param name - Display name to share with other participants.
+// @param b - Voice request with session, microphone, signaling or relay renewal
+//   details.
+// =================================================================================
 function voice(r, uid, name, b) {
   const call = calls.get(r.code) || new Map()
   let self = call.get(uid)
@@ -510,7 +774,14 @@ function voice(r, uid, name, b) {
   return result
 }
 
+// =================================================================================
+// Dispatch API operations and apply the access checks for each action.
 // Resolve the session cookie before handling accounts, rooms or game actions.
+//
+// @param b - Parsed request body containing the operation and its arguments.
+// @param req - HTTP request carrying the session and verified client address.
+// @param res - HTTP response used to set cookies and security headers.
+// =================================================================================
 async function api(b, req, res) {
   let { token, uid } = sessionFor(req)
   // A borrowed tab uses a separate room-scoped session. Never fall back to
@@ -522,6 +793,8 @@ async function api(b, req, res) {
       .get(guestToken(b.code, b.guestKey), Date.now())?.uid
     check(uid, 'Guest session expired. Open the invitation again.')
   }
+
+  // Replace the previous session and set the browser cookie for this identity.
   function login(id) {
     const t = secret()
     if (token) query('DELETE FROM sessions WHERE token=?').run(token)
@@ -640,7 +913,11 @@ async function api(b, req, res) {
     WHERE json_extract(viewer.value,'$.uid')=?
   ) ORDER BY rowid DESC`)
       .all(uid, uid, uid)
-      .map((x) => summary(JSON.parse(x.state)))
+      .map(
+
+        // Convert each saved room into a listing for the home page.
+        (x) => summary(JSON.parse(x.state))
+      )
     return { user, rooms }
   }
 
@@ -663,7 +940,11 @@ async function api(b, req, res) {
   // Operations on an existing room
   const r = getRoom(b.code)
   if (op === 'invitation') return { name: r.name, code: r.code }
-  const me = r.players.findIndex((x) => x?.uid === uid)
+  const me = r.players.findIndex(
+
+    // Find the caller's seat before processing a room action.
+    (x) => x?.uid === uid
+  )
   const participant = member(r, uid)
   if (op === 'view') {
     const result = view(r, uid, b.rev)
@@ -712,7 +993,11 @@ async function api(b, req, res) {
       'Link expired or already used. Ask the host for a new link.'
     )
     calls.get(r.code)?.delete(player.uid)
-    r.viewers = r.viewers.filter((p) => p.uid !== uid)
+    r.viewers = r.viewers.filter(
+
+      // Remove the matching identity from the audience.
+      (p) => p.uid !== uid
+    )
     player.uid = uid
     delete player.recovery
     securityEvent(req, res, 'recovery_success')
@@ -720,7 +1005,11 @@ async function api(b, req, res) {
     if (b.asAccount || b.asGuest) check(user, 'Sign in again or reopen the invitation.')
     if (participant && !b.asGuest) return view(r, uid)
     const name = b.asAccount ? user.name : clean(b.name)
-    const taken = [...r.players, ...r.viewers].some((p) => p?.name === name)
+    const taken = [...r.players, ...r.viewers].some(
+
+      // Check both players and viewers for a conflicting display name.
+      (p) => p?.name === name
+    )
     // Let a signed-in newcomer choose another display name if needed.
     if (taken && b.asAccount) return view(r, uid)
     check(!taken, 'That name is taken.')
@@ -767,63 +1056,76 @@ async function api(b, req, res) {
 }
 
 // Serve the allowlisted static files and accept JSON requests at /api.
-const server = createServer({ requestTimeout: 30000, headersTimeout: 15000 }, async (req, res) => {
-  res.setHeader('X-Content-Type-Options', 'nosniff')
-  res.setHeader(
-    'Content-Security-Policy',
-    "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'"
-  )
-  res.setHeader('Referrer-Policy', 'no-referrer')
-  res.setHeader('Cache-Control', 'no-store')
-  try {
-    guard(req)
-    const path = req.url.split('?')[0]
-    if (req.method === 'GET' && ['/admin', '/admin/', '/admin.js'].includes(path)) {
-      requireAdmin(sessionFor(req).uid)
-      const script = path === '/admin.js'
-      res.setHeader('Content-Type', script ? 'text/javascript' : 'text/html')
-      return res.end(script ? adminScript : adminPage)
+const server = createServer({ requestTimeout: 30000, headersTimeout: 15000 },
+
+  // Serve allowed assets or dispatch a JSON request, converting failures into HTTP
+  // responses.
+  async (req, res) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff')
+    res.setHeader(
+      'Content-Security-Policy',
+      "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'"
+    )
+    res.setHeader('Referrer-Policy', 'no-referrer')
+    res.setHeader('Cache-Control', 'no-store')
+    try {
+      guard(req)
+      const path = req.url.split('?')[0]
+      if (req.method === 'GET' && ['/admin', '/admin/', '/admin.js'].includes(path)) {
+        requireAdmin(sessionFor(req).uid)
+        const script = path === '/admin.js'
+        res.setHeader('Content-Type', script ? 'text/javascript' : 'text/html')
+        return res.end(script ? adminScript : adminPage)
+      }
+      const file = files[path === '/' ? '/index.html' : path]
+      if (req.method === 'GET' && file) {
+        res.setHeader('Content-Type', file[0])
+        return res.end(file[1])
+      }
+      if (
+        path !== '/api' ||
+        req.method !== 'POST' ||
+        req.headers['content-type'] !== 'application/json'
+      ) {
+        res.writeHead(404)
+        return res.end()
+      }
+      res.setHeader('Content-Type', 'application/json')
+      const body = []
+      let bytes = 0
+      for await (const chunk of req) {
+        bytes += chunk.length
+        if (bytes > 8192)
+          throw Object.assign(Error('Request too large.'), { client: true, status: 413 })
+        body.push(chunk)
+      }
+      const data = JSON.parse(Buffer.concat(body).toString('utf8'))
+      check(data && typeof data.op === 'string', 'Invalid request.')
+      const result = await api(data, req, res)
+      res.end(JSON.stringify(result))
+    } catch (e) {
+      recordFailure(req, res, e)
+      if (!e.client && !(e instanceof SyntaxError)) console.error('Request failed', e.code || e.name)
+      res.writeHead(e.status || 400)
+      res.end(JSON.stringify({ error: e.client ? e.message : 'Could not process request.' }))
     }
-    const file = files[path === '/' ? '/index.html' : path]
-    if (req.method === 'GET' && file) {
-      res.setHeader('Content-Type', file[0])
-      return res.end(file[1])
-    }
-    if (
-      path !== '/api' ||
-      req.method !== 'POST' ||
-      req.headers['content-type'] !== 'application/json'
-    ) {
-      res.writeHead(404)
-      return res.end()
-    }
-    res.setHeader('Content-Type', 'application/json')
-    const body = []
-    let bytes = 0
-    for await (const chunk of req) {
-      bytes += chunk.length
-      if (bytes > 8192)
-        throw Object.assign(Error('Request too large.'), { client: true, status: 413 })
-      body.push(chunk)
-    }
-    const data = JSON.parse(Buffer.concat(body).toString('utf8'))
-    check(data && typeof data.op === 'string', 'Invalid request.')
-    const result = await api(data, req, res)
-    res.end(JSON.stringify(result))
-  } catch (e) {
-    recordFailure(req, res, e)
-    if (!e.client && !(e instanceof SyntaxError)) console.error('Request failed', e.code || e.name)
-    res.writeHead(e.status || 400)
-    res.end(JSON.stringify({ error: e.client ? e.message : 'Could not process request.' }))
   }
-})
+)
 
 server.listen(Number(process.env.PORT || 3000), process.env.HOST || '0.0.0.0')
 
 // Let in-flight requests finish and close SQLite cleanly on container updates.
-process.once('SIGTERM', () => {
-  server.close(() => {
-    db.close()
-    process.exit(0)
-  })
-})
+process.once('SIGTERM',
+
+  // Stop accepting connections when the container asks the server to exit.
+  () => {
+    server.close(
+
+      // Close the database after the HTTP server finishes outstanding work.
+      () => {
+        db.close()
+        process.exit(0)
+      }
+    )
+  }
+)

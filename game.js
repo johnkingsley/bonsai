@@ -1,3 +1,4 @@
+// =================================================================================
 // Bonsai rules engine. Start with start() and deal(), then follow choices() and act().
 // The server owns the game state (g). A seat index (i) identifies the same player
 // in hands and passes. Each seat owns four consecutive entries in g.pawns.
@@ -7,14 +8,24 @@
 //   -1       the owner's starting block
 //    0–67    shared clockwise track, 17 holes per side
 //   68–71    the owner's private home lane
+// =================================================================================
+
 import { randomInt } from 'node:crypto'
 
 import { next, rank, done, owner, advance, moves } from './moves.js'
 import { decide } from './strategy.js'
 export { rank, offset, owner } from './moves.js'
 
+// =================================================================================
+// Build a fresh 54-card deck and shuffle it by swapping each card with a random
+// card at or below its index.
+// =================================================================================
 function shuffle() {
-  const deck = Array.from({ length: 54 }, (_, i) => i)
+  const deck = Array.from({ length: 54 },
+
+    // Use the index as a unique card ID so identical ranks remain distinct.
+    (_, i) => i
+  )
   for (let i = 53; i; i--) {
     const j = randomInt(i + 1)
     ;[deck[i], deck[j]] = [deck[j], deck[i]]
@@ -22,6 +33,11 @@ function shuffle() {
   return deck
 }
 
+// =================================================================================
+// Create a game for n seats, cut for the dealer and deal the opening hand.
+//
+// @param n - Number of players at the table, from two to four.
+// =================================================================================
 export function start(n) {
   // The lowest rank in the cut deals first. A tie goes to the first matching seat.
   const cut = shuffle().slice(0, n).map(rank)
@@ -37,6 +53,13 @@ export function start(n) {
   return g
 }
 
+// =================================================================================
+// Refill the deck when needed and set up the next hand, exchange and turn in
+// place.
+//
+// @param g - Game whose deck, hands, exchange and turn are updated for the new
+//   round.
+// =================================================================================
 function deal(g) {
   // Rotate dealers when the deck runs short. Two players use the last six cards
   // for a final three-card hand without an exchange.
@@ -49,14 +72,23 @@ function deal(g) {
 
   // exchange is the number of cards each player must pass before play begins.
   g.exchange = count === 3 ? 0 : g.n === 2 ? 2 : 1
-  g.hands = Array.from({ length: g.n }, () => g.deck.splice(0, count))
+  g.hands = Array.from({ length: g.n },
+
+    // Take the next group of cards off the deck for this seat.
+    () => g.deck.splice(0, count)
+  )
   g.passes = Array(g.n).fill(null)
   g.turn = next(g, g.dealer)
   g.round++
 }
 
+// =================================================================================
 // Map each playable card ID to a list of paths. An empty path means a discard.
 // Only offer discards when the entire hand is blocked, with Jokers last.
+//
+// @param g - Current game, including the board, hands and turn.
+// @param i - Zero-based seat requesting legal plays.
+// =================================================================================
 export function choices(g, i) {
   if (g.winner != null || g.exchange || i !== g.turn) return {}
   const hand = g.hands[i],
@@ -71,13 +103,26 @@ export function choices(g, i) {
   return result
 }
 
+// =================================================================================
+// Allow a whole-hand discard only when multiple cards remain and the legal
+// options contain only discards.
+//
+// @param options - Legal paths by card ID returned by choices for this seat.
+// @param hand - Card IDs still in the player's hand.
+// =================================================================================
 export function canDiscardAll(options, hand) {
   const first = Object.values(options)[0]
   return hand.length > 1 && first?.[0]?.length === 0
 }
 
+// =================================================================================
 // Trace only the chosen path, using the same landing and capture rules as
 // validation. Durations in milliseconds also determine when the next bot plays.
+//
+// @param g - Game before the move, used to reconstruct each landing.
+// @param card - Played card ID, which determines whether a seven sweeps the track.
+// @param steps - Chosen path in play order, including each resulting board.
+// =================================================================================
 function traceMove(g, card, steps) {
   const motion = []
   let before = g.pawns
@@ -90,8 +135,16 @@ function traceMove(g, card, steps) {
   return motion
 }
 
+// =================================================================================
 // Apply a submitted exchange, move or discard. Rebuild legal paths here so the
 // browser only needs to send a card ID and a path index.
+//
+// @param g - Game to update after validating the action.
+// @param i - Zero-based seat submitting the action.
+// @param { cards, card, path, discardAll } - Pass cards as a list of IDs for an
+//   exchange, supply a single card ID and its path index for a play, or set
+//   discardAll to discard a blocked hand.
+// =================================================================================
 export function act(g, i, { cards, card, path, discardAll }) {
   if (g.winner != null) throw Error('Game over')
   if (g.exchange) {
@@ -101,7 +154,11 @@ export function act(g, i, { cards, card, path, discardAll }) {
       !Array.isArray(cards) ||
       cards.length !== g.exchange ||
       new Set(cards).size !== cards.length ||
-      !cards.every((c) => g.hands[i].includes(c))
+      !cards.every(
+
+        // Check that the player holds each card offered for exchange.
+        (c) => g.hands[i].includes(c)
+      )
     )
       throw Error('Choose cards to pass')
     g.passes[i] = cards
@@ -109,8 +166,15 @@ export function act(g, i, { cards, card, path, discardAll }) {
     // Exchange simultaneously. With three seats, the sender is two seats ahead
     // of the recipient. With four seats, that same offset selects the partner.
     if (g.passes.every(Boolean)) {
-      g.hands = g.hands.map((h, j) =>
-        h.filter((c) => !g.passes[j].includes(c)).concat(g.passes[next(g, j, g.n === 2 ? 1 : 2)])
+      g.hands = g.hands.map(
+
+        // Build each new hand from the cards kept and the incoming pass.
+        (h, j) =>
+          h.filter(
+
+            // Keep cards this seat did not pass.
+            (c) => !g.passes[j].includes(c)
+          ).concat(g.passes[next(g, j, g.n === 2 ? 1 : 2)])
       )
       g.exchange = 0
     }
@@ -120,7 +184,11 @@ export function act(g, i, { cards, card, path, discardAll }) {
   const options = choices(g, i)
   if (discardAll) {
     if (!canDiscardAll(options, g.hands[i])) throw Error('Cannot discard this hand')
-    const discarded = g.hands[i].splice(0).sort((a, b) => Number(!rank(a)) - Number(!rank(b)))
+    const discarded = g.hands[i].splice(0).sort(
+
+      // Put Jokers last so the final card shown follows the single-discard rule.
+      (a, b) => Number(!rank(a)) - Number(!rank(b))
+    )
     g.history.unshift({ i, card: discarded.at(-1), discarded, steps: [] })
   } else {
     const steps = options[card]?.[path]
@@ -129,7 +197,11 @@ export function act(g, i, { cards, card, path, discardAll }) {
     g.hands[i].splice(g.hands[i].indexOf(card), 1)
     const motion = traceMove(g, card, steps)
     if (steps.length) g.pawns = steps.at(-1).p
-    g.history.unshift({ i, card, motion, steps: steps.map(({ p, ...s }) => s) })
+    g.history.unshift({ i, card, motion, steps: steps.map(
+
+      // Omit intermediate board snapshots from the public history.
+      ({ p, ...s }) => s
+    ) })
   }
 
   // Older saved games start counting from the first play after upgrade.
@@ -140,7 +212,11 @@ export function act(g, i, { cards, card, path, discardAll }) {
   g.playCount = (g.playCount ?? 0) + 1
   g.history.length = Math.min(g.history.length, 8)
   if (done(g.pawns, i) && (g.n !== 4 || done(g.pawns, next(g, i, 2)))) g.winner = i
-  else if (!g.hands.some((h) => h.length)) deal(g)
+  else if (!g.hands.some(
+
+    // Check whether any seat still has cards before dealing again.
+    (h) => h.length
+  )) deal(g)
   else {
     do {
       g.turn = next(g, g.turn)
@@ -148,15 +224,24 @@ export function act(g, i, { cards, card, path, discardAll }) {
   }
 }
 
+// =================================================================================
 // The strategy sees public information and its own hand only. Validate its
 // selection through the same entry point as a human move.
+//
+// @param g - Game to update by applying the bot's chosen action.
+// @param i - Zero-based bot seat making an exchange or playing its turn.
+// =================================================================================
 export function bot(g, i) {
   const action = decide({
     n: g.n,
     turn: i,
     pawns: g.pawns,
     hand: g.hands[i],
-    counts: g.hands.map((h) => h.length),
+    counts: g.hands.map(
+
+      // Share the size of each hand with the strategy.
+      (h) => h.length
+    ),
     exchange: g.exchange,
     played: g.played,
   })

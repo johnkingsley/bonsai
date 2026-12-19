@@ -1,10 +1,18 @@
+// =================================================================================
+// Browser client. The startup code at the end loads the homepage or a room.
+// lobby() renders the waiting room and table() renders a game in progress.
+// The server supplies legal moves. This file previews them and sends the choice back.
+// =================================================================================
+
 import { prepareSounds, setupSounds, soundMove } from './sounds.js'
 import { fireworks } from './fireworks.js'
 import { setupVoice } from './voice.js'
 
-// Browser client. The startup code at the end loads the homepage or a room.
-// lobby() renders the waiting room and table() renders a game in progress.
-// The server supplies legal moves. This file previews them and sends the choice back.
+// =================================================================================
+// Find the first page element matching a CSS selector.
+//
+// @param q - CSS selector for the requested page element.
+// =================================================================================
 const $ = (q) => document.querySelector(q)
 const main = $('main'),
   modal = $('dialog')
@@ -22,6 +30,11 @@ const icons = {
   cards: 'M8 5h12v16H8zM5 18 2 4l11-2m1 9-2 2 2 2 2-2z',
 }
 
+// =================================================================================
+// Build a decorative SVG from the named icon, or return empty markup.
+//
+// @param i - Key in the icon table. An empty key omits the icon.
+// =================================================================================
 function icon(i) {
   return i
     ? /* HTML */ `
@@ -41,15 +54,34 @@ function icon(i) {
     : ''
 }
 
+// =================================================================================
 // Escape user-supplied text before inserting it into HTML templates.
+//
+// @param s - Value to convert to text and escape for HTML.
+// =================================================================================
 const esc = (s) =>
   String(s)
     .replaceAll('&', '&amp;')
     .replaceAll('<', '&lt;')
     .replaceAll('>', '&gt;')
     .replaceAll('"', '&quot;')
+
+// =================================================================================
+// Build a button whose data attribute routes clicks to the shared action handler.
+//
+// @param action - Action identifier read by the shared click handler.
+// @param label - Button content as HTML. Escape user text before passing it in.
+// @param ico - Optional icon key, empty by default.
+// @param cls - Optional CSS class names, empty by default.
+// =================================================================================
 const button = (action, label, ico = '', cls = '') =>
   `<button type="button" class="${cls}" data-do="${action}">${icon(ico)}${label}</button>`
+
+// =================================================================================
+// Show a game time in the browser's local time zone.
+//
+// @param t - Game time in milliseconds since the Unix epoch.
+// =================================================================================
 const when = (t) =>
   new Date(t).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 
@@ -68,15 +100,39 @@ let guestKey = history.state?.code === code ? history.state.guestKey : undefined
 let invite = location.hash.match(/^#register=([\w-]{32})$/)?.[1]
 if (invite) history.replaceState(null, '', location.pathname + location.search)
 const recovery = location.hash.match(/^#recover=([0-3])\.([a-f0-9]{64})$/)
+
+// =================================================================================
+// Build a shareable room URL containing only the game code.
+//
+// @param c - Room code to include in the link.
+// =================================================================================
 const url = (c) => location.origin + '/?game=' + c
+
+// =================================================================================
+// Show a temporary notice and restart its dismissal timer.
+//
+// @param msg - Plain text to display in the temporary notice.
+// =================================================================================
 function toast(msg) {
   $('#toast').textContent = msg
   $('#toast').hidden = false
   clearTimeout(timer)
-  timer = setTimeout(() => ($('#toast').hidden = true), 3600)
+  timer = setTimeout(
+
+    // Hide the notice once its display time runs out.
+    () => ($('#toast').hidden = true), 3600)
 }
 
-// All requests include the room code and the last revision seen by this browser.
+// =================================================================================
+// Post an operation and return the parsed result. Borrowed tabs use a guest key
+// and omit account cookies.
+// Include the room code and last known revision when available.
+//
+// @param op - Server operation name.
+// @param data - Extra request fields, empty by default. These can override the
+//   room code or revision.
+// @param signal - Optional AbortSignal for cancelling the request.
+// =================================================================================
 async function api(op, data = {}, signal) {
   const response = await fetch('/api', {
     method: 'POST',
@@ -90,7 +146,9 @@ async function api(op, data = {}, signal) {
   return result
 }
 
-// Navigation and the list of games this player can resume
+// =================================================================================
+// Render navigation and the list of games this player can resume.
+// =================================================================================
 function welcome() {
   if (guestKey) {
     $('.brand').removeAttribute('href')
@@ -119,9 +177,13 @@ function welcome() {
 
   const rows = home.rooms
     .sort(
+
+      // Put games in progress first, then show later times before earlier ones.
       (a, b) => Number(b.status === 'Playing') - Number(a.status === 'Playing') || b.time - a.time
     )
     .map(
+
+      // Render a game summary with its status and resume link.
       (r) => /* HTML */ `
         <a class="row" href="${url(r.code)}" data-resume>
           <div>
@@ -193,20 +255,48 @@ function welcome() {
   `
 }
 
-// The same dialog hosts sign-in, scheduling, invitations and help.
+// =================================================================================
+// Replace the shared dialog content and open it if needed.
+//
+// @param title - Heading inserted as HTML.
+// @param html - Dialog body markup with any user text already escaped.
+// =================================================================================
 function show(title, html) {
   $('#content').innerHTML = '<h2>' + title + '</h2>' + html + '<p id="error" role="alert"></p>'
   if (!modal.open) modal.showModal()
 }
 
+// =================================================================================
+// Build a required input with its label and any extra field attributes.
+//
+// @param label - Visible label for the required field.
+// @param name - Field name submitted with the form.
+// @param type - HTML input type, defaulting to text.
+// @param extra - Additional HTML attributes, empty by default.
+// =================================================================================
 const input = (label, name, type = 'text', extra = '') =>
   `<label>${label}<input name="${name}" type="${type}" required ${extra}></label>`
+
+// =================================================================================
+// Prefill the display name from the signed-in account when available.
+// =================================================================================
 const nameInput = () =>
   input('Display name', 'name', 'text', 'maxlength="24" value="' + esc(home.user?.name || '') + '"')
+
+// =================================================================================
+// Group the fields and submit button under the operation the server expects.
+//
+// @param op - Operation identifier used when the form is submitted.
+// @param fields - Markup for the form controls.
+// @param label - Text for the submit button.
+// =================================================================================
 const form = (op, fields, label) =>
   `<form data-op="${op}">${fields}<button>${label}</button></form>`
 let scheduling = false
 
+// =================================================================================
+// Let the account holder join an invitation or lend this tab to a guest.
+// =================================================================================
 function chooseIdentity() {
   show('Who’s joining?', `
     <p>Join <strong>${esc(home.invitation.name)}</strong> with your account or let someone else use this tab.</p>
@@ -217,6 +307,9 @@ function chooseIdentity() {
   `)
 }
 
+// =================================================================================
+// Ask for a guest display name without signing out the account holder.
+// =================================================================================
 function guestName() {
   show('Join as a guest', `
     <p>Enter a name for <strong>${esc(home.invitation.name)}</strong>. Refreshing this tab keeps the guest in the game.</p>
@@ -227,6 +320,11 @@ function guestName() {
   $('#content input').focus()
 }
 
+// =================================================================================
+// Show the sign-in form or collect the extra details for an invited account.
+//
+// @param register - True for registration. A false or omitted value opens sign-in.
+// =================================================================================
 function auth(register) {
   const title = register ? 'Create account' : 'Sign in'
   show(
@@ -265,18 +363,30 @@ function auth(register) {
   )
 }
 
+// =================================================================================
+// Prepare a local date and time field for a scheduled game.
+//
+// @param time - Optional meeting timestamp in milliseconds since the Unix epoch.
+//   Leave it out for a blank field.
+// =================================================================================
 function meetingInput(time) {
   const local = time && new Date(time - new Date(time).getTimezoneOffset() * 60000)
   return input('Date and time · ' + Intl.DateTimeFormat().resolvedOptions().timeZone,
     'time', 'datetime-local', local ? 'value="' + local.toISOString().slice(0, 16) + '"' : '')
 }
 
+// =================================================================================
+// Open the scheduling dialog so the host can choose a meeting time.
+// =================================================================================
 function schedule() {
   scheduling = true
   if (!home.user) return auth(false)
   show('Schedule a game', form('create', meetingInput(), 'Open lobby'))
 }
 
+// =================================================================================
+// Prefill the lobby editor with the current game details.
+// =================================================================================
 function editDetails() {
   const name = room.players[room.me] ?? room.viewers[room.viewer]
   show('Game details', form('configure',
@@ -285,6 +395,9 @@ function editDetails() {
     (room.scheduled ? meetingInput(room.time) : ''), 'Save changes'))
 }
 
+// =================================================================================
+// Display the rules, card actions and media credits.
+// =================================================================================
 function rules() {
   show(
     'How to play',
@@ -360,18 +473,61 @@ function rules() {
 // Seat colors and card labels. Keep the suit order consistent with the card IDs.
 const colors = ['#b01038', '#245d9b', '#247450', '#8223b7']
 const names = ['Red', 'Blue', 'Green', 'Purple']
+
+// =================================================================================
+// Map seats to board sides. Two players sit opposite each other.
+//
+// @param i - Zero-based player seat in server order.
+// =================================================================================
 const side = (i) => (room.n === 2 ? i * 2 : i)
+
+// =================================================================================
+// Look up the display color for a seat.
+//
+// @param i - Zero-based player seat in server order.
+// =================================================================================
 const color = (i) => colors[side(i)]
+
+// =================================================================================
+// Label the four pawns of each color A through D.
+//
+// @param id - Pawn ID whose position within its group of four determines the
+//   letter.
+// =================================================================================
 const pawnLetter = (id) => 'ABCD'[id % 4]
+
+// =================================================================================
+// Combine the color and letter so a move identifies one pawn unambiguously.
+//
+// @param id - Pawn ID combining the owner's seat and the pawn's index within that
+//   seat.
+// =================================================================================
 const pawn = (id) => names[side(id >> 2)] + ' ' + pawnLetter(id)
+
+// =================================================================================
+// Decode the rank and suit for a card ID, treating both Jokers alike.
+//
+// @param c - Card ID from 0 to 53, including both Jokers.
+// =================================================================================
 const cardName = (c) =>
   c >= 52
     ? 'Joker'
     : 'A 2 3 4 5 6 7 8 9 10 J Q K'.split(' ')[c % 13] + '♠♥♣♦'[Math.floor(c / 13)]
+
+// =================================================================================
+// Choose the red text style for hearts and diamonds.
+//
+// @param c - Card ID whose suit determines the text color.
+// =================================================================================
 const suitClass = (c) => ([1, 3].includes(Math.floor(c / 13)) ? 'red' : '')
 
+// =================================================================================
 // Draw in local coordinates. Reversing direction puts the two swap arrows
 // on opposite sides. Adjacent holes need a higher arc to fit the arrowhead.
+//
+// @param [x, y] - Starting point in SVG board coordinates.
+// @param [tx, ty] - Destination point in the same coordinate system.
+// =================================================================================
 function curvedArrow([x, y], [tx, ty]) {
   const distance = Math.hypot(tx - x, ty - y)
   const angle = Math.atan2(ty - y, tx - x) * 180 / Math.PI
@@ -381,8 +537,15 @@ function curvedArrow([x, y], [tx, ty]) {
   return `transform="translate(${x} ${y}) rotate(${angle})" d="${path}"`
 }
 
+// =================================================================================
+// Build a path through the track holes and shorten both ends.
 // Leave room for the pawn and arrowhead, even for a single 20-unit step.
+//
+// @param points - Ordered SVG points along the path, including both endpoints.
+// =================================================================================
 function trackArrow(points) {
+
+  // Move an endpoint toward the next point along the track.
   const inset = ([x, y], [tx, ty], amount) => [
     x + Math.sign(tx - x) * amount,
     y + Math.sign(ty - y) * amount,
@@ -392,6 +555,14 @@ function trackArrow(points) {
   return `d="M${[start, ...points.slice(1, -1), end].join(' L')}"`
 }
 
+// =================================================================================
+// Draw the preview path and mark its destination in the moving pawn's color.
+//
+// @param path - SVG path attributes produced by curvedArrow or trackArrow.
+// @param [tx, ty] - Destination coordinates for the highlight circle.
+// @param side - Board side selecting the matching arrowhead marker.
+// @param ink - Stroke color for the arrow and destination.
+// =================================================================================
 function moveArrow(path, [tx, ty], side, ink) {
   return `
     <g class="move-arrow" stroke="${ink}">
@@ -400,8 +571,17 @@ function moveArrow(path, [tx, ty], side, ink) {
     </g>`
 }
 
-// Draw a 460 × 460 SVG. Define the top side once and rotate its coordinates
-// for the other sides. Track indices match the positions in game.js.
+// =================================================================================
+// Rotate a point clockwise in quarter turns. A zero span rotates a displacement
+// about the origin.
+// Rotating the top side lets all four sides share one layout on the 460 × 460
+// board. Track indices match the positions in game.js.
+//
+// @param [x, y] - Point or displacement in board coordinates.
+// @param s - Clockwise quarter turns, from 0 to 3.
+// @param span - Side length in SVG units, normally 460. Use zero for a
+//   displacement.
+// =================================================================================
 const rotate = ([x, y], s, span = 460) =>
   [
     [x, y],
@@ -417,17 +597,45 @@ for (let i = 0; i < 4; i++) {
   for (let k = 1; k <= 3; k++) track.push(rotate([430, 170 + 20 * k], i))
 }
 
+// =================================================================================
+// Calculate the rotation needed to put the local player at the bottom.
 // Side 2 has the bottom-left nest. Rotate only display coordinates, keeping
 // seat colors and move indices in server order. Spectators keep the default view.
+// =================================================================================
 const quarterTurns = () => room.me < 0 ? 0 : (2 - side(room.me) + 4) % 4
+
+// =================================================================================
+// Translate a board side to its position in the rotated view.
+//
+// @param i - Original board side from 0 to 3 before rotating for the viewer.
+// =================================================================================
 const viewSide = (i) => (i + quarterTurns()) % 4
+
+// =================================================================================
+// Shift a track index by 17 holes per quarter turn and wrap at the end.
+//
+// @param pos - Shared track index in server order, from 0 to 67.
+// =================================================================================
 const viewHole = (pos) => (pos + 17 * quarterTurns() + track.length) % track.length
 
+// =================================================================================
+// Locate one of the four resting pawns in a nest.
+//
+// @param side - Original board side containing the nest.
+// @param k - Slot within that nest, from 0 to 3.
+// =================================================================================
 function nestPoint(side, k) {
   const [x, y] = rotate([365, 95], viewSide(side))
   return [x + (k % 2 ? 20 : -20), y + (k < 2 ? -20 : 20)]
 }
 
+// =================================================================================
+// Resolve a pawn's nest, start, track or home position to screen coordinates.
+//
+// @param id - Pawn ID used to identify the correct nest and home lane.
+// @param pos - Position code from the game engine, including -2 for nest and -1
+//   for start.
+// =================================================================================
 function pawnPoint(id, pos) {
   const i = side(id >> 2)
   if (pos === -2) return nestPoint(i, id % 4)
@@ -436,7 +644,19 @@ function pawnPoint(id, pos) {
   return track[viewHole(pos)]
 }
 
+// =================================================================================
+// Build the SVG board from pawn positions, preview steps and the most recent
+// play.
+//
+// @param p - Pawn positions indexed by ID for the frame being drawn.
+// @param preview - Ordered move steps to highlight, empty when no move is
+//   selected.
+// @param last - Play to show in the center, defaulting to the most recent history
+//   entry.
+// =================================================================================
 function board(p, preview, last = room.game.history[0]) {
+
+  // Trace a move through the displayed holes, including turns into the home lane.
   // A start is an uncounted corner between two sides of the track.
   function trackPath(from, to, steps, leavingStart, side, lane) {
     const points = [from]
@@ -462,19 +682,27 @@ function board(p, preview, last = room.game.history[0]) {
   }
 
   let svg = '<svg class="board" viewBox="0 0 460 460" role="img" aria-label="Bonsai game board">'
+
+  // Draw a circular hole or marker at the given board coordinates.
   const dot = ([x, y], c = '#967c58', r = 6) =>
     `<circle cx="${x}" cy="${y}" r="${r}" stroke="${c}" fill="${c}" fill-opacity=".18"/>`
   let highlights = ''
   let pieces = ''
+
+  // Center an escaped text label on a board point.
   const label = ([x, y], txt, c, size = 11) =>
     `<text x="${x}" y="${y + size * 0.33}" text-anchor="middle" fill="${c}" font-size="${size}" font-weight="bold">${esc(txt)}</text>`
   // Rotate the offsets with each side while keeping the numbers upright.
-  track.forEach(([x, y], index) => {
-    const hole = (index % 17) + 1
-    const offset = hole <= 7 ? [-18, 0] : hole <= 13 ? [0, 18] : [18, 0]
-    const [dx, dy] = rotate(offset, Math.floor(index / 17), 0)
-    svg += dot([x, y]) + label([x + dx, y + dy], hole, '#735b3d', 8)
-  })
+  track.forEach(
+
+    // Draw and number each track hole, restarting the count on each side.
+    ([x, y], index) => {
+      const hole = (index % 17) + 1
+      const offset = hole <= 7 ? [-18, 0] : hole <= 13 ? [0, 18] : [18, 0]
+      const [dx, dy] = rotate(offset, Math.floor(index / 17), 0)
+      svg += dot([x, y]) + label([x + dx, y + dy], hole, '#735b3d', 8)
+    }
+  )
 
   // The center shows the most recent card played or discarded.
   svg +=
@@ -486,6 +714,8 @@ function board(p, preview, last = room.game.history[0]) {
       19
     )
   for (let i = 0; i < 4; i++) {
+
+    // Place a feature defined on the top edge onto the current side.
     const xy = (x, y) => rotate([x, y], viewSide(i)),
       j = room.n === 2 ? i / 2 : i
     const active = Number.isInteger(j) && j < room.n,
@@ -508,13 +738,19 @@ function board(p, preview, last = room.game.history[0]) {
 
     // Rotate the nest center, keeping slots A–D in reading order on every side.
     const [nestX, nestY] = xy(365, 95)
+
+    // Locate a nest slot on the side being drawn.
     const nest = (k) => nestPoint(i, k)
+
+    // Space home holes evenly along the side's centerline.
     const lane = (k) => xy(230, 62 + 28 * k)
     const name = names[i] + (room.me === j ? ' · You' : '')
     svg += label([nestX, nestY - 43], name, c, 13)
     for (let k = 0; k < 4; k++) svg += dot(nest(k), c, 12) + dot(lane(k), c, 9)
     for (let k = 0; k < 4; k++) {
       const id = j * 4 + k
+
+      // Resolve preview positions for this particular pawn.
       const position = (pos) => pawnPoint(id, pos)
       const loc = position(p[id])
       // Chain the arrows for split sevens without changing the pawn's location.
@@ -537,8 +773,19 @@ function board(p, preview, last = room.game.history[0]) {
   return svg + pieces + highlights + '</svg>'
 }
 
+// =================================================================================
 // Move the whole labeled pawn above the other pieces. The shadow stays on
 // the board while the disc rises, grows slightly and settles into its hole.
+//
+// @param svg - Board SVG containing the pawn to animate.
+// @param id - Moving pawn's ID.
+// @param from - Starting position code.
+// @param to - Destination position code.
+// @param duration - Travel time in milliseconds.
+// @param { swap = false, delay = 0 } - Optional animation settings. Set swap to
+//   true for a curved exchange and delay to the wait in milliseconds. Defaults are
+//   false and zero.
+// =================================================================================
 function flight(svg, id, from, to, duration, { swap = false, delay = 0 } = {}) {
   const piece = svg.querySelector(`[data-pawn="${id}"]`)
   svg.append(piece)
@@ -550,22 +797,36 @@ function flight(svg, id, from, to, duration, { swap = false, delay = 0 } = {}) {
   // Reversing direction reverses the normal, so a swap follows two arcs.
   const bend = swap ? Math.min(65, 16 + distance * 0.16) : dx === 0 ? 5 : 0
   const height = swap ? 16 : distance > 45 ? 20 : 9
+
+  // Keep the center of the flying pawn inside the board margins.
   const clamp = (v) => Math.max(15, Math.min(445, v))
-  const frames = Array.from({ length: 33 }, (_, i) => {
-    const t = i / 32
-    const lift = 4 * t * (1 - t)
-    const u = t * t * (3 - 2 * t)
-    const px = clamp(x + dx * u - dy / distance * bend * lift)
-    const py = clamp(y + dy * u + dx / distance * bend * lift - height * lift)
-    return {
-      transform: `translate(${px}px, ${py}px) scale(${1 + lift * 0.23})`,
-      filter: `drop-shadow(0px ${lift * height}px ${lift * 2}px rgba(35, 24, 10, ${lift * 0.32}))`,
+  const frames = Array.from({ length: 33 },
+
+    // Sample the pawn's arc, scale and shadow at one point during the hop.
+    (_, i) => {
+      const t = i / 32
+      const lift = 4 * t * (1 - t)
+      const u = t * t * (3 - 2 * t)
+      const px = clamp(x + dx * u - dy / distance * bend * lift)
+      const py = clamp(y + dy * u + dx / distance * bend * lift - height * lift)
+      return {
+        transform: `translate(${px}px, ${py}px) scale(${1 + lift * 0.23})`,
+        filter: `drop-shadow(0px ${lift * height}px ${lift * 2}px rgba(35, 24, 10, ${lift * 0.32}))`,
+      }
     }
-  })
+  )
   piece.setAttribute('transform', `translate(${endX} ${endY})`)
   return piece.animate(frames, { duration, delay, fill: 'backwards' }).finished
 }
 
+// =================================================================================
+// Animate plays in order and synchronize landings with sound. Apply any queued
+// room update when playback ends.
+//
+// @param view - Room snapshot that must remain current during playback.
+// @param plays - Plays with motion data, oldest first.
+// @param pawns - Copy of the previous board, updated in place after each hop.
+// =================================================================================
 async function replayMoves(view, plays, pawns) {
   try {
     for (const play of plays) {
@@ -597,7 +858,11 @@ async function replayMoves(view, plays, pawns) {
           flights.push(flight(svg, hit, to, -2, duration - travel, { delay: travel }))
           pawns[hit] = -2
         } else if (counted) {
-          flights.push(new Promise((resolve) => setTimeout(resolve, duration)))
+          flights.push(new Promise(
+
+            // Hold the full hop interval even if the pawn has already landed.
+            (resolve) => setTimeout(resolve, duration)
+          ))
         }
         await landing
         const leavingNest = from === -2 && to === -1
@@ -616,17 +881,24 @@ async function replayMoves(view, plays, pawns) {
       const winner = view.game.winner
       if (winner != null && !document.hidden && !reducedMotion.matches) {
         const winners = view.n === 4 ? [winner, (winner + 2) % 4] : [winner]
-        const nests = winners.map((seat) => ({
-          center: rotate([365, 95], viewSide(side(seat))),
-          color: color(seat),
-        }))
+        const nests = winners.map(
+
+          // Locate each winning nest and choose its firework color.
+          (seat) => ({
+            center: rotate([365, 95], viewSide(side(seat))),
+            color: color(seat),
+          })
+        )
         fireworks($('.board-stage'), nests, reducedMotion)
       }
     }
   }
 }
 
+// =================================================================================
+// Build the room link and invitation message for sharing.
 // The invitation can be shared with the group. Recovery links belong to one seat.
+// =================================================================================
 function invitation() {
   const link = url(room.code)
   const time = new Date(room.time).toLocaleString(undefined, {
@@ -646,6 +918,9 @@ function invitation() {
   return { link, message }
 }
 
+// =================================================================================
+// Show sharing options immediately and add the QR code if its module loads.
+// =================================================================================
 async function showInvitation() {
   const local = /^(localhost|127\..*|\[::1\]|0\.0\.0\.0)$/.test(location.hostname)
   const { link, message } = invitation()
@@ -672,12 +947,18 @@ async function showInvitation() {
   }
 }
 
+// =================================================================================
+// Offer host assistance only when at least one guest seat is recoverable.
+// =================================================================================
 function recoveryControl() {
   return room.recoverable?.some(Boolean)
     ? button('help', 'Help a guest rejoin', 'join', 'plain guest-help')
     : ''
 }
 
+// =================================================================================
+// Ask for confirmation before transferring a guest seat from a recovery link.
+// =================================================================================
 function offerRecovery() {
   if (!recovery) return
   const seat = Number(recovery[1])
@@ -700,6 +981,11 @@ function offerRecovery() {
   )
 }
 
+// =================================================================================
+// Request a private transfer link for the chosen seat and show it to the host.
+//
+// @param seat - Zero-based guest seat selected by the host.
+// =================================================================================
 async function issueRecovery(seat) {
   const { key } = await api('recovery', { seat })
   const link = url(room.code) + '#recover=' + seat + '.' + key
@@ -721,16 +1007,32 @@ async function issueRecovery(seat) {
   )
 }
 
+// =================================================================================
+// Build the host's assignment menu for one seat.
+//
+// @param r - Lobby snapshot containing players, bots and viewers.
+// @param seat - Zero-based seat being assigned.
+// =================================================================================
 function seatPicker(r, seat) {
   const current = r.bots[seat] ? 'bot' : r.players[seat] ? 'player:' + seat : 'open'
+
+  // Render an option and select it when it matches the current assignment.
   const option = (value, label) =>
     `<option value="${value}" ${value === current ? 'selected' : ''}>${esc(label)}</option>`
-  const people = r.players.map((name, i) => name && !r.bots[i]
-    ? option('player:' + i, (i === r.me ? 'You' : name) +
-      (i === seat ? '' : ' · ' + names[side(i)]))
-    : '').join('')
-  const viewers = r.viewers.map((name, i) =>
-    option('viewer:' + i, name + (i === r.viewer ? ' (you)' : ''))).join('')
+  const people = r.players.map(
+
+    // Offer human players as seat choices while omitting bots and open seats.
+    (name, i) => name && !r.bots[i]
+      ? option('player:' + i, (i === r.me ? 'You' : name) +
+        (i === seat ? '' : ' · ' + names[side(i)]))
+      : ''
+  ).join('')
+  const viewers = r.viewers.map(
+
+    // Add spectators as candidates using their indices in the current room.
+    (name, i) =>
+      option('viewer:' + i, name + (i === r.viewer ? ' (you)' : ''))
+  ).join('')
   return `
     <label>
       <span style="color:${color(seat)}">● ${names[side(seat)]}</span>
@@ -744,6 +1046,10 @@ function seatPicker(r, seat) {
     </label>`
 }
 
+// =================================================================================
+// Render waiting room controls and preserve a guest's unfinished name across
+// updates.
+// =================================================================================
 function lobby() {
   const r = room
   if (r.game) return table()
@@ -774,22 +1080,38 @@ function lobby() {
       ${r.host ? `
         <label>Players
           <select name="n">
-            ${[4, 3, 2].map(n => `<option value="${n}" ${n === r.n ? 'selected' : ''}>
+            ${[4, 3, 2].map(
+
+              // Offer each supported table size and mark the current one.
+              n => `<option value="${n}" ${n === r.n ? 'selected' : ''}>
               ${n} players · ${n === 4 ? 'Two teams' : 'Solo'}
-            </option>`).join('')}
+            </option>`
+            ).join('')}
           </select>
         </label>
-        <div class="seat-picker">${r.players.map((_, i) => seatPicker(r, i)).join('')}</div>
+        <div class="seat-picker">${r.players.map(
+
+          // Build an assignment control for every seat in the host's view.
+          (_, i) => seatPicker(r, i)
+        ).join('')}</div>
         <p class="seat-note">Choose a viewer to seat them or a player to swap places. Choosing Open seat or Bot moves the current player to Viewers.</p>
-      ` : r.players.map((name, i) => `
+      ` : r.players.map(
+
+        // Show the current seating to participants without editing controls.
+        (name, i) => `
         <div class="row">
           <strong style="color:${color(i)}">● ${esc(name || 'Open seat')}${i === r.me ? ' (you)' : ''}</strong>
           ${r.n === 4 ? 'Team ' + (i % 2 + 1) : names[side(i)]}
-        </div>`).join('')}
+        </div>`
+      ).join('')}
       ${joined ? `
         <div class="viewer-list">
           <strong>Viewers (${viewers.length})</strong>
-          ${viewers.map((name, i) => esc(name) + (i === r.viewer ? ' (you)' : '')).join(', ') ||
+          ${viewers.map(
+
+            // Mark the local viewer and escape names before inserting them into the lobby.
+            (name, i) => esc(name) + (i === r.viewer ? ' (you)' : '')
+          ).join(', ') ||
             'New guests join here until the host gives them a seat.'}
         </div>
         ${r.host ? `
@@ -815,22 +1137,35 @@ function lobby() {
   }
 }
 
-main.addEventListener('change', ({ target }) => {
-  if (!target.matches('.lobby select')) return
-  if (busy) return lobby()
-  const [role, index] = target.value.split(':')
-  const change = target.name === 'n' ? { n: +target.value } :
-    { seat: +target.dataset.seat, role, index: index === undefined ? undefined : +index }
-  run(async () => {
-    try {
-      update(await api('configure', change))
-    } catch (error) {
-      lobby()
-      throw error
-    }
-  })
-})
+main.addEventListener('change',
 
+  // Translate a lobby selection into a table size or seat assignment.
+  ({ target }) => {
+    if (!target.matches('.lobby select')) return
+    if (busy) return lobby()
+    const [role, index] = target.value.split(':')
+    const change = target.name === 'n' ? { n: +target.value } :
+      { seat: +target.dataset.seat, role, index: index === undefined ? undefined : +index }
+    run(
+
+      // Submit the change and restore the last known lobby if the server rejects it.
+      async () => {
+        try {
+          update(await api('configure', change))
+        } catch (error) {
+          lobby()
+          throw error
+        }
+      }
+    )
+  }
+)
+
+// =================================================================================
+// Describe one step as a swap, a start or a signed number of spaces.
+//
+// @param s - One legal path step with a pawn ID and a distance or swap target.
+// =================================================================================
 function describe(s) {
   return (
     pawn(s.id) +
@@ -844,20 +1179,45 @@ function describe(s) {
   )
 }
 
+// =================================================================================
 // Filter complete paths by the steps already chosen. Keep each original index
 // so the server can identify the path when the player confirms it.
+// =================================================================================
 function paths() {
   const all = room.game.options[selected[0]] || []
   return all
-    .map((steps, index) => ({ steps, index }))
-    .filter((o) => prefix.every((d, i) => o.steps[i] && describe(o.steps[i]) === d))
+    .map(
+
+      // Pair every complete path with its original server index before filtering.
+      (steps, index) => ({ steps, index })
+    )
+    .filter(
+
+      // Keep paths that agree with all steps already chosen.
+      (o) => prefix.every(
+
+        // Match this part of the preview against the same position in the path.
+        (d, i) => o.steps[i] && describe(o.steps[i]) === d
+      )
+    )
 }
 
+// =================================================================================
+// Format the active viewer count and names, including the empty audience case.
+//
+// @param viewers - Display names of active spectators, including any local viewer
+//   marker.
+// =================================================================================
 function viewerSummary(viewers) {
   return viewers.length ? 'Watching (' + viewers.length + ') · ' + viewers.join(', ') : 'No viewers yet'
 }
 
+// =================================================================================
 // Render the board, hand and controls for the current phase of play.
+//
+// @param replay - Optional playback frame with pawns and a play. Omit to show the
+//   live table.
+// =================================================================================
 function table(replay) {
   const r = room,
     g = r.game,
@@ -886,12 +1246,16 @@ function table(replay) {
     at = prefix.length
   // Multiple seven paths can share the same next step.
   const choices = new Map()
-  opts.forEach(({ steps }, index) => {
-    const step = steps[at]
-    if (!step) return
-    const label = describe(step)
-    if (!choices.has(label)) choices.set(label, { label, index, step })
-  })
+  opts.forEach(
+
+    // Offer each distinct next step once, even if several paths begin with it.
+    ({ steps }, index) => {
+      const step = steps[at]
+      if (!step) return
+      const label = describe(step)
+      if (!choices.has(label)) choices.set(label, { label, index, step })
+    }
+  )
   const next = [...choices.values()]
   const ready = playing && opts.length && at === steps.length
 
@@ -915,6 +1279,8 @@ function table(replay) {
         <div class="seats">
           ${r.players
             .map(
+
+              // Show a player's name, hand size and turn status.
               (name, i) => /* HTML */ `
                 <div style="color:${color(i)}">
                   ${!replay && !g.exchange && g.turn === i ? '▶ ' : ''}${esc(name)}${me === i ? ' (you)' : ''}
@@ -931,6 +1297,8 @@ function table(replay) {
         <div class="hand">
           ${g.hand
             .map(
+
+              // Render a hand card with the selection and availability for this phase.
               (c) => /* HTML */ `
                 <button
                   class="card ${suitClass(c)} ${selected.includes(c) ? 'selected' : ''}"
@@ -965,7 +1333,11 @@ function table(replay) {
         ${next.length
           ? '<p>Choose a move</p><div class="choices">' +
             next
-              .map(({ label, index }) => button('step-' + index, label, '', 'outline'))
+              .map(
+
+                // Link each next-step label to its choice index.
+                ({ label, index }) => button('step-' + index, label, '', 'outline')
+              )
               .join('') +
             '</div>'
           : ''}
@@ -978,6 +1350,8 @@ function table(replay) {
         ${g.history
           .slice(0, 4)
           .map(
+
+            // Summarize a recent play or discard with the player's name and cards.
             (o) => /* HTML */ `
               <small>
                 ${esc(r.players[o.i])} ·
@@ -995,17 +1369,26 @@ function table(replay) {
     </div>
   `
 
+  // Preview an optional next step after the choices already pinned.
   // Only redraw the board so the move buttons keep their focus and position.
   const show = (step) => {
     $('.board').outerHTML = board(g.pawns, step ? [...preview, step] : preview)
   }
   for (const [i, move] of main.querySelectorAll('.choices button').entries()) {
     const { step } = next[i]
+
+    // Preview the step under the pointer.
     move.onmouseenter = () => show(step)
+
+    // Restore just the pinned steps when the pointer leaves.
     move.onmouseleave = () => show()
+
+    // Show the preview for keyboard focus without duplicating a pointer click.
     move.onfocus = () => {
       if (move.matches(':focus-visible')) show(step)
     }
+
+    // Clear the temporary preview when keyboard focus leaves the button.
     move.onblur = () => show()
   }
 }
@@ -1016,8 +1399,13 @@ const messages = $('#messages')
 let lastMessage = 0
 let lastLaunch = -Infinity
 
+// =================================================================================
 // Keep the overlay independent of board redraws. Space messages by their
 // rendered height so a wrapped message has room behind the previous one.
+//
+// @param items - Optional list of room messages in delivery order, each with an
+//   ID, seat, name and text.
+// =================================================================================
 function displayChat(items) {
   if (chat.hidden || !items?.length) return
   messages.style.top = Math.max(0, chat.getBoundingClientRect().bottom + 6) + 'px'
@@ -1039,30 +1427,41 @@ function displayChat(items) {
     }
     lastLaunch = now + delay
     bubble.style.animationDelay = delay + 'ms'
+
+    // Remove the message from the page when its animation ends.
     bubble.onanimationend = () => bubble.remove()
   }
 }
 
-chat.addEventListener('submit', async (event) => {
-  event.preventDefault()
-  event.stopPropagation()
-  const text = messageInput.value.trim()
-  if (!text) return
-  messageInput.value = ''
-  messageInput.focus()
-  try {
-    const result = await api('chat', { text, after: lastMessage })
-    displayChat(result.chat)
-  } catch (error) {
-    if (!messageInput.value) messageInput.value = text
-    toast(error.message)
+chat.addEventListener('submit',
+
+  // Send a table message without navigating away from the current game.
+  async (event) => {
+    event.preventDefault()
+    event.stopPropagation()
+    const text = messageInput.value.trim()
+    if (!text) return
+    messageInput.value = ''
+    messageInput.focus()
+    try {
+      const result = await api('chat', { text, after: lastMessage })
+      displayChat(result.chat)
+    } catch (error) {
+      if (!messageInput.value) messageInput.value = text
+      toast(error.message)
+    }
   }
-})
+)
 
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
 let playback = null
 
+// =================================================================================
 // Apply a new room revision. Keep selected exchange cards while others pass.
+//
+// @param r - Server response containing a room snapshot or an unchanged revision
+//   with presence and chat updates.
+// =================================================================================
 function update(r) {
   if (!r.same) {
     if (!r.game) document.title = 'Bonsai · Online card game'
@@ -1105,7 +1504,11 @@ function update(r) {
   if (previous && r.game && !reducedMotion.matches && !document.hidden && Element.prototype.animate) {
     const count = r.game.playCount - (previous.playCount ?? 0)
     if (count > 0 && count <= r.game.history.length) {
-      const plays = r.game.history.slice(0, count).reverse().filter((play) => play.motion?.length)
+      const plays = r.game.history.slice(0, count).reverse().filter(
+
+        // Replay only plays with visible motion, skipping discards.
+        (play) => play.motion?.length
+      )
       if (plays.length) {
         playback = {}
         replayMoves(r, plays, previous.pawns.slice())
@@ -1116,7 +1519,11 @@ function update(r) {
   lobby()
 }
 
+// =================================================================================
 // Serialize user actions and show errors in the active dialog or a toast.
+//
+// @param fn - Function to invoke and await while other user actions are blocked.
+// =================================================================================
 async function run(fn) {
   if (busy) return
   busy = true
@@ -1130,8 +1537,13 @@ async function run(fn) {
   }
 }
 
+// =================================================================================
+// Enter the room, keep its guest key in tab history and begin polling.
 // Keep the audio context unlocked by Start game or Resume game alive.
 // A host watching bots may never interact with the page again.
+//
+// @param r - Room response with the game code and optional guest key for this tab.
+// =================================================================================
 function enterGame(r) {
   modal.close()
   const samePage = code === r.code
@@ -1141,198 +1553,238 @@ function enterGame(r) {
   const state = { code, guestKey }
   if (samePage) history.replaceState(state, '', url(code))
   else history.pushState(state, '', url(code))
-  window.addEventListener('popstate', () => {
-    if (new URLSearchParams(location.search).get('game') !== code) location.reload()
-  })
+  window.addEventListener('popstate',
+
+    // Reload when browser navigation leaves the current room.
+    () => {
+      if (new URLSearchParams(location.search).get('game') !== code) location.reload()
+    }
+  )
   welcome()
   update(r)
   window.scrollTo(0, 0)
   setTimeout(poll, 1100)
 }
 
-main.addEventListener('click', (e) => {
-  const link = e.target.closest('a[data-resume]')
-  if (!link || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return
-  e.preventDefault()
-  run(async () => {
-    prepareSounds()
-    const game = new URL(link.href).searchParams.get('game')
-    enterGame(await api('view', { code: game }))
-  })
-})
+main.addEventListener('click',
+
+  // Handle ordinary resume clicks while preserving modified clicks for new tabs.
+  (e) => {
+    const link = e.target.closest('a[data-resume]')
+    if (!link || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return
+    e.preventDefault()
+    run(
+
+      // Unlock sound during the click and load the selected room.
+      async () => {
+        prepareSounds()
+        const game = new URL(link.href).searchParams.get('game')
+        enterGame(await api('view', { code: game }))
+      }
+    )
+  }
+)
 
 // Listen on document because rendering replaces the forms and buttons.
-document.addEventListener('submit', (e) => {
-  e.preventDefault()
-  run(async () => {
-    const op = e.target.dataset.op,
-      fields = new FormData(e.target),
-      data = Object.fromEntries(fields)
-    if (op === 'code') {
-      const c = data.code.trim().split('game=').at(-1).toLowerCase()
-      const invitation = await api('invitation', { code: c })
-      if (!home.user) return location.assign(url(invitation.code))
-      home.invitation = invitation
-      chooseIdentity()
-    } else if (op === 'guest') {
-      enterGame(await api('join', { code: home.invitation.code, name: data.name, asGuest: true }))
-    } else if (op === 'create') {
-      enterGame(await api(op, { time: new Date(data.time).getTime() }))
-    } else if (op === 'configure') {
-      if (data.time === e.target.elements.time?.defaultValue) delete data.time
-      else if (data.time) data.time = new Date(data.time).getTime()
-      update(await api(op, data))
-      modal.close()
-    } else if (op === 'join') {
-      prepareSounds()
-      update(await api(op, data))
-    } else {
-      if (op === 'register') data.invite = data.invite.trim().split('#register=').at(-1)
-      home = await api(op, data)
-      invite = undefined
-      if (code) return location.reload()
-      welcome()
-      if (scheduling) schedule()
-      else modal.close()
-    }
-  })
-})
+document.addEventListener('submit',
+
+  // Handle forms from the page and dialogs without a full page submission.
+  (e) => {
+    e.preventDefault()
+    run(
+
+      // Read the form operation, normalize its fields and apply the server response.
+      async () => {
+        const op = e.target.dataset.op,
+          fields = new FormData(e.target),
+          data = Object.fromEntries(fields)
+        if (op === 'code') {
+          const c = data.code.trim().split('game=').at(-1).toLowerCase()
+          const invitation = await api('invitation', { code: c })
+          if (!home.user) return location.assign(url(invitation.code))
+          home.invitation = invitation
+          chooseIdentity()
+        } else if (op === 'guest') {
+          enterGame(await api('join', { code: home.invitation.code, name: data.name, asGuest: true }))
+        } else if (op === 'create') {
+          enterGame(await api(op, { time: new Date(data.time).getTime() }))
+        } else if (op === 'configure') {
+          if (data.time === e.target.elements.time?.defaultValue) delete data.time
+          else if (data.time) data.time = new Date(data.time).getTime()
+          update(await api(op, data))
+          modal.close()
+        } else if (op === 'join') {
+          prepareSounds()
+          update(await api(op, data))
+        } else {
+          if (op === 'register') data.invite = data.invite.trim().split('#register=').at(-1)
+          home = await api(op, data)
+          invite = undefined
+          if (code) return location.reload()
+          welcome()
+          if (scheduling) schedule()
+          else modal.close()
+        }
+      }
+    )
+  }
+)
 
 // Button actions use data-do. For example, card-12 selects card ID 12.
-document.addEventListener('click', (e) => {
-  const action = e.target.closest('[data-do]')?.dataset.do
-  if (!action) return
-  run(async () => {
-    const [op, v] = action.split('-')
-    switch (op) {
-      case 'identity':
-        chooseIdentity()
-        break
-      case 'different':
-        guestName()
-        break
-      case 'account': {
-        const r = await api('join', { code: home.invitation.code, asAccount: true })
-        enterGame(r)
-        if (!r.joined) toast('That name is taken. Choose a different display name.')
-        break
-      }
-      case 'close':
-        modal.close()
-        break
-      case 'rules':
-        rules()
-        break
-      case 'register':
-      case 'login':
-        auth(op === 'register')
-        break
-      case 'logout':
-        await api('logout')
-        location.href = '/'
-        break
-      case 'new':
-        enterGame(await api('create'))
-        break
-      case 'details':
-        editDetails()
-        break
-      case 'schedule':
-        schedule()
-        break
-      case 'join':
-        show('Join a game', form('code', input('Game code or invite link', 'code'), 'Join game'))
-        break
-      case 'invite':
-        showInvitation()
-        break
-      case 'copy':
-        try {
-          await navigator.clipboard.writeText(invitation().message)
-          $('[data-do=copy]').textContent = 'Copied'
-        } catch {
-          show('Copy invitation', '<textarea readonly>' + esc(invitation().message) + '</textarea>')
-          $('textarea').select()
-        }
-        break
-      case 'share':
-        await navigator.share({ text: invitation().message })
-        break
-      case 'help':
-        show(
-          'Help a guest rejoin',
-          /* HTML */ `
+document.addEventListener('click',
+
+  // Find the action button even when the user clicks its icon.
+  (e) => {
+    const action = e.target.closest('[data-do]')?.dataset.do
+    if (!action) return
+    run(
+
+      // Route the action and optional argument to the account, lobby or game controls.
+      async () => {
+        const [op, v] = action.split('-')
+        switch (op) {
+          case 'identity':
+            chooseIdentity()
+            break
+          case 'different':
+            guestName()
+            break
+          case 'account': {
+            const r = await api('join', { code: home.invitation.code, asAccount: true })
+            enterGame(r)
+            if (!r.joined) toast('That name is taken. Choose a different display name.')
+            break
+          }
+          case 'close':
+            modal.close()
+            break
+          case 'rules':
+            rules()
+            break
+          case 'register':
+          case 'login':
+            auth(op === 'register')
+            break
+          case 'logout':
+            await api('logout')
+            location.href = '/'
+            break
+          case 'new':
+            enterGame(await api('create'))
+            break
+          case 'details':
+            editDetails()
+            break
+          case 'schedule':
+            schedule()
+            break
+          case 'join':
+            show('Join a game', form('code', input('Game code or invite link', 'code'), 'Join game'))
+            break
+          case 'invite':
+            showInvitation()
+            break
+          case 'copy':
+            try {
+              await navigator.clipboard.writeText(invitation().message)
+              $('[data-do=copy]').textContent = 'Copied'
+            } catch {
+              show('Copy invitation', '<textarea readonly>' + esc(invitation().message) + '</textarea>')
+              $('textarea').select()
+            }
+            break
+          case 'share':
+            await navigator.share({ text: invitation().message })
+            break
+          case 'help':
+            show(
+              'Help a guest rejoin',
+              /* HTML */ `
             <p>
               Choose a guest to create a private recovery link. Players who joined with an account
               can sign back in.
             </p>
             <div class="actions">
               ${room.players
-                .map((name, i) =>
-                  room.recoverable[i] ? button('issue-' + i, esc(name), 'join', 'outline') : ''
-                )
-                .join('')}
+                    .map(
+
+                      // Offer a recovery button only for seats the server marked as eligible.
+                      (name, i) =>
+                        room.recoverable[i] ? button('issue-' + i, esc(name), 'join', 'outline') : ''
+                    )
+                    .join('')}
             </div>
           `
-        )
-        break
-      case 'issue':
-        await issueRecovery(+v)
-        break
-      case 'copyRecovery':
-        try {
-          await navigator.clipboard.writeText($('#recoveryLink').value)
-          $('[data-do=copyRecovery]').textContent = 'Copied'
-        } catch {
-          $('#recoveryLink').select()
-          $('#error').textContent = 'Copy the selected link and send it privately.'
+            )
+            break
+          case 'issue':
+            await issueRecovery(+v)
+            break
+          case 'copyRecovery':
+            try {
+              await navigator.clipboard.writeText($('#recoveryLink').value)
+              $('[data-do=copyRecovery]').textContent = 'Copied'
+            } catch {
+              $('#recoveryLink').select()
+              $('#error').textContent = 'Copy the selected link and send it privately.'
+            }
+            break
+          case 'sendRecovery':
+            await navigator.share({ url: $('#recoveryLink').value })
+            break
+          case 'recover':
+            update(await api('recover', { seat: +recovery[1], key: recovery[2] }))
+            history.replaceState(null, '', url(room.code))
+            modal.close()
+            break
+          case 'start':
+            prepareSounds()
+            update(await api('start'))
+            break
+          case 'pass':
+            update(await api('play', { cards: selected, round: room.game.round }))
+            break
+          case 'discardAll':
+            update(await api('play', { discardAll: true }))
+            break
+          case 'commit':
+            update(await api('play', { card: selected[0], path: paths()[0].index }))
+            break
+          case 'card':
+            if (selected.includes(+v)) selected = selected.filter(
+
+              // Deselect the clicked card while keeping the other exchange choices.
+              (c) => c !== +v
+            )
+            else selected = [...selected, +v].slice(-(room.game.exchange || 1))
+            prefix = []
+            table()
+            break
+          case 'step':
+            prefix.push(describe(paths()[v].steps[prefix.length]))
+            table()
+            break
+          case 'undo':
+            prefix.pop()
+            table()
+            break
         }
-        break
-      case 'sendRecovery':
-        await navigator.share({ url: $('#recoveryLink').value })
-        break
-      case 'recover':
-        update(await api('recover', { seat: +recovery[1], key: recovery[2] }))
-        history.replaceState(null, '', url(room.code))
-        modal.close()
-        break
-      case 'start':
-        prepareSounds()
-        update(await api('start'))
-        break
-      case 'pass':
-        update(await api('play', { cards: selected, round: room.game.round }))
-        break
-      case 'discardAll':
-        update(await api('play', { discardAll: true }))
-        break
-      case 'commit':
-        update(await api('play', { card: selected[0], path: paths()[0].index }))
-        break
-      case 'card':
-        if (selected.includes(+v)) selected = selected.filter((c) => c !== +v)
-        else selected = [...selected, +v].slice(-(room.game.exchange || 1))
-        prefix = []
-        table()
-        break
-      case 'step':
-        prefix.push(describe(paths()[v].steps[prefix.length]))
-        table()
-        break
-      case 'undo':
-        prefix.pop()
-        table()
-        break
-    }
-  })
-})
+      }
+    )
+  }
+)
+
+// Clear dialog state and leave an invitation if the identity prompt was
+// dismissed.
 modal.onclose = () => {
   if (code && !room && home?.invitation) location.replace('/')
   scheduling = false
   $('#content').replaceChildren()
 }
 
+// =================================================================================
 // Poll visible rooms. Ignore a late response if a user action updated the room.
+// =================================================================================
 async function poll() {
   if (!busy && !document.hidden) {
     const old = room
@@ -1346,28 +1798,33 @@ async function poll() {
   setTimeout(poll, 1100)
 }
 
-run(async () => {
-  // Start by establishing the session, including for guests following a link.
-  home = guestKey ? {} : await api('home')
-  welcome()
-  if (invite && !home.user) auth(true)
-  if (invite && home.user) {
-    show('Already signed in', '<p>To create another account, sign out and reopen your private invitation link.</p>')
-  }
-  if (code) {
-    try {
-      if (home.user && !recovery && !invite && history.state?.code !== code) {
-        home.invitation = await api('invitation')
-        return chooseIdentity()
+run(
+
+  // Load the session and home page, then handle any invitation, recovery link or
+  // room in the address bar.
+  async () => {
+    // Start by establishing the session, including for guests following a link.
+    home = guestKey ? {} : await api('home')
+    welcome()
+    if (invite && !home.user) auth(true)
+    if (invite && home.user) {
+      show('Already signed in', '<p>To create another account, sign out and reopen your private invitation link.</p>')
+    }
+    if (code) {
+      try {
+        if (home.user && !recovery && !invite && history.state?.code !== code) {
+          home.invitation = await api('invitation')
+          return chooseIdentity()
+        }
+        update(await api('view'))
+        offerRecovery()
+        poll()
+      } catch (e) {
+        main.innerHTML = guestKey
+          ? '<section class="panel">Guest session unavailable. Open the invitation again.</section>'
+          : '<section class="panel">Game unavailable. <a href="/">Return home</a></section>'
+        throw e
       }
-      update(await api('view'))
-      offerRecovery()
-      poll()
-    } catch (e) {
-      main.innerHTML = guestKey
-        ? '<section class="panel">Guest session unavailable. Open the invitation again.</section>'
-        : '<section class="panel">Game unavailable. <a href="/">Return home</a></section>'
-      throw e
     }
   }
-})
+)

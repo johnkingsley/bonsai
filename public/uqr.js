@@ -1,3 +1,8 @@
+// =================================================================================
+// This bundled copy of uqr converts Bonsai invitation links into QR codes. The
+// browser calls renderSVG to display a scannable link in the invite dialog.
+// =================================================================================
+
 /*! uqr 0.1.2 (https://github.com/unjs/uqr)
 MIT License
 
@@ -22,6 +27,8 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 */
+
+// Assign numeric labels to the kinds of squares in the QR grid.
 var QrCodeDataType = /* @__PURE__ */ ((QrCodeDataType2) => {
   QrCodeDataType2[QrCodeDataType2["Border"] = -1] = "Border";
   QrCodeDataType2[QrCodeDataType2["Data"] = 0] = "Data";
@@ -33,7 +40,23 @@ var QrCodeDataType = /* @__PURE__ */ ((QrCodeDataType2) => {
 })(QrCodeDataType || {});
 
 var __defProp = Object.defineProperty;
+
+// =================================================================================
+// Create a writable field even when the key already exists on the object.
+//
+// @param obj - Object that receives the property.
+// @param key - Property name or symbol.
+// @param value - Value to assign.
+// =================================================================================
 var __defNormalProp = (obj, key, value) => key in obj ? __defProp(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
+
+// =================================================================================
+// Normalize the field name, define the public field and return its value.
+//
+// @param obj - Object that receives the field.
+// @param key - Field name or symbol.
+// @param value - Initial field value.
+// =================================================================================
 var __publicField = (obj, key, value) => {
   __defNormalProp(obj, typeof key !== "symbol" ? key + "" : key, value);
   return value;
@@ -83,6 +106,7 @@ const NUM_ERROR_CORRECTION_BLOCKS = [
 ];
 class QrCode {
   /* -- Constructor (low level) and fields -- */
+
   // Creates a new QR Code with the given version number,
   // error correction level, data codeword bytes, and mask number.
   // This is a low-level API that most users should not use directly.
@@ -107,10 +131,18 @@ class QrCode {
     if (msk < -1 || msk > 7)
       throw new RangeError("Mask value out of range");
     this.size = version * 4 + 17;
-    const row = Array.from({ length: this.size }, () => false);
+    const row = Array.from({ length: this.size },
+
+      // Initialize each square as light before drawing the code.
+      () => false
+    );
     for (let i = 0; i < this.size; i++) {
       this.modules.push(row.slice());
-      this.types.push(row.map(() => 0));
+      this.types.push(row.map(
+
+        // Mark each square as available for data until a fixed pattern reserves it.
+        () => 0
+      ));
     }
     this.drawFunctionPatterns();
     const allCodewords = this.addEccAndInterleave(dataCodewords);
@@ -133,6 +165,7 @@ class QrCode {
     this.drawFormatBits(msk);
   }
   /* -- Accessor methods -- */
+
   // Returns the color of the module (pixel) at the given coordinates, which is false
   // for light or true for dark. The top left corner has the coordinates (x=0, y=0).
   // If the given coordinates are out of bounds, then false (light) is returned.
@@ -140,6 +173,7 @@ class QrCode {
     return x >= 0 && x < this.size && y >= 0 && y < this.size && this.modules[y][x];
   }
   /* -- Private helper methods for constructor: Drawing function modules -- */
+
   // Reads this object's version field, and draws and marks all function modules.
   drawFunctionPatterns() {
     for (let i = 0; i < this.size; i++) {
@@ -160,6 +194,7 @@ class QrCode {
     this.drawFormatBits(0);
     this.drawVersion();
   }
+
   // Draws two copies of the format bits (with its own error correction code)
   // based on the given mask and this object's error correction level field.
   drawFormatBits(mask) {
@@ -181,6 +216,7 @@ class QrCode {
       this.setFunctionModule(8, this.size - 15 + i, getBit(bits, i));
     this.setFunctionModule(8, this.size - 8, true);
   }
+
   // Draws two copies of the version bits (with its own error correction code),
   // based on this object's version field, iff 7 <= version <= 40.
   drawVersion() {
@@ -198,6 +234,7 @@ class QrCode {
       this.setFunctionModule(b, a, color);
     }
   }
+
   // Draws a 9*9 finder pattern including the border separator,
   // with the center module at (x, y). Modules can be out of bounds.
   drawFinderPattern(x, y) {
@@ -211,6 +248,7 @@ class QrCode {
       }
     }
   }
+
   // Draws a 5*5 alignment pattern, with the center module
   // at (x, y). All modules must be in bounds.
   drawAlignmentPattern(x, y) {
@@ -225,6 +263,7 @@ class QrCode {
       }
     }
   }
+
   // Sets the color of a module and marks it as a function module.
   // Only used by the constructor. Coordinates must be in bounds.
   setFunctionModule(x, y, isDark, type = QrCodeDataType.Function) {
@@ -232,6 +271,7 @@ class QrCode {
     this.types[y][x] = type;
   }
   /* -- Private helper methods for constructor: Codewords and masking -- */
+
   // Returns a new byte string representing the given data with the appropriate error correction
   // codewords appended to it, based on this object's version and error correction level.
   addEccAndInterleave(data) {
@@ -256,13 +296,18 @@ class QrCode {
     }
     const result = [];
     for (let i = 0; i < blocks[0].length; i++) {
-      blocks.forEach((block, j) => {
-        if (i !== shortBlockLen - blockEccLen || j >= numShortBlocks)
-          result.push(block[i]);
-      });
+      blocks.forEach(
+
+        // Take one byte from each block, skipping the padding in shorter blocks.
+        (block, j) => {
+          if (i !== shortBlockLen - blockEccLen || j >= numShortBlocks)
+            result.push(block[i]);
+        }
+      );
     }
     return result;
   }
+
   // Draws the given sequence of 8-bit codewords (data and error correction) onto the entire
   // data area of this QR Code. Function modules need to be marked off before this is called.
   drawCodewords(data) {
@@ -285,6 +330,7 @@ class QrCode {
       }
     }
   }
+
   // XORs the codeword modules in this QR Code with the given mask pattern.
   // The function modules must be marked and the codeword bits must be drawn
   // before masking. Due to the arithmetic of XOR, calling applyMask() with
@@ -329,6 +375,7 @@ class QrCode {
       }
     }
   }
+
   // Calculates and returns the penalty score based on state of this QR Code's current modules.
   // This is used by the automatic mask choice algorithm to find the mask pattern that yields the lowest score.
   getPenaltyScore() {
@@ -384,13 +431,17 @@ class QrCode {
     }
     let dark = 0;
     for (const row of this.modules)
-      dark = row.reduce((sum, color) => sum + (color ? 1 : 0), dark);
+      dark = row.reduce(
+
+        // Count dark squares to measure how far the grid is from an even color balance.
+        (sum, color) => sum + (color ? 1 : 0), dark);
     const total = this.size * this.size;
     const k = Math.ceil(Math.abs(dark * 20 - total * 10) / total) - 1;
     result += k * PENALTY_N4;
     return result;
   }
   /* -- Private helper functions -- */
+
   // Returns an ascending list of positions of alignment patterns for this version number.
   // Each position is in the range [0,177), and are used on both the x and y axes.
   // This could be implemented as lookup table of 40 variable-length lists of integers.
@@ -406,6 +457,7 @@ class QrCode {
       return result;
     }
   }
+
   // Can only be called immediately after a light run is added, and
   // returns either 0, 1, or 2. A helper function for getPenaltyScore().
   finderPenaltyCountPatterns(runHistory) {
@@ -413,6 +465,7 @@ class QrCode {
     const core = n > 0 && runHistory[2] === n && runHistory[3] === n * 3 && runHistory[4] === n && runHistory[5] === n;
     return (core && runHistory[0] >= n * 4 && runHistory[6] >= n ? 1 : 0) + (core && runHistory[6] >= n * 4 && runHistory[0] >= n ? 1 : 0);
   }
+
   // Must be called at the end of a line (row or column) of modules. A helper function for getPenaltyScore().
   finderPenaltyTerminateAndCount(currentRunColor, currentRunLength, runHistory) {
     if (currentRunColor) {
@@ -423,6 +476,7 @@ class QrCode {
     this.finderPenaltyAddHistory(currentRunLength, runHistory);
     return this.finderPenaltyCountPatterns(runHistory);
   }
+
   // Pushes the given value to the front and drops the last value. A helper function for getPenaltyScore().
   finderPenaltyAddHistory(currentRunLength, runHistory) {
     if (runHistory[0] === 0)
@@ -431,16 +485,32 @@ class QrCode {
     runHistory.unshift(currentRunLength);
   }
 }
+
+// =================================================================================
+// Append a fixed number of bits to the buffer, most significant bit first.
+//
+// @param val - Nonnegative integer that fits in the requested width.
+// @param len - Number of bits to write.
+// @param bb - Bit array extended in place.
+// =================================================================================
 function appendBits(val, len, bb) {
   if (len < 0 || len > 31 || val >>> len !== 0)
     throw new RangeError("Value out of range");
   for (let i = len - 1; i >= 0; i--)
     bb.push(val >>> i & 1);
 }
+
+// =================================================================================
+// Read bit i, counting from the least significant end of the integer.
+//
+// @param x - Integer containing the bit to read.
+// @param i - Zero-based position counting from the least significant bit.
+// =================================================================================
 function getBit(x, i) {
   return (x >>> i & 1) !== 0;
 }
 class QrSegment {
+
   // Creates a new QR Code segment with the given attributes and data.
   // The character count (numChars) must agree with the mode and the bit buffer length,
   // but the constraint isn't checked. The given bit buffer is cloned and stored.
@@ -453,6 +523,7 @@ class QrSegment {
     this.bitData = bitData.slice();
   }
   /* -- Methods -- */
+
   // Returns a new copy of the data bits of this segment.
   getData() {
     return this.bitData.slice();
@@ -461,15 +532,34 @@ class QrSegment {
 const MODE_NUMERIC = [1, 10, 12, 14];
 const MODE_ALPHANUMERIC = [2, 9, 11, 13];
 const MODE_BYTE = [4, 8, 16, 16];
+
+// =================================================================================
+// Look up the width of a segment's character count for this mode and QR version.
+//
+// @param mode - Mode table containing the count widths for each version range.
+// @param ver - QR version from 1 to 40.
+// =================================================================================
 function numCharCountBits(mode, ver) {
   return mode[Math.floor((ver + 7) / 17) + 1];
 }
+
+// =================================================================================
+// Pack each byte into eight bits for a binary segment.
+//
+// @param data - Sequence of unsigned bytes to encode.
+// =================================================================================
 function makeBytes(data) {
   const bb = [];
   for (const b of data)
     appendBits(b, 8, bb);
   return new QrSegment(MODE_BYTE, data.length, bb);
 }
+
+// =================================================================================
+// Encode decimal digits in groups of up to three to save space.
+//
+// @param digits - String containing only decimal digits.
+// =================================================================================
 function makeNumeric(digits) {
   if (!isNumeric(digits))
     throw new RangeError("String contains non-numeric characters");
@@ -481,6 +571,13 @@ function makeNumeric(digits) {
   }
   return new QrSegment(MODE_NUMERIC, digits.length, bb);
 }
+
+// =================================================================================
+// Encode pairs from the QR alphanumeric alphabet as eleven-bit values.
+//
+// @param text - Text using the QR alphabet of uppercase letters, digits, spaces
+//   and selected punctuation.
+// =================================================================================
 function makeAlphanumeric(text) {
   if (!isAlphanumeric(text))
     throw new RangeError("String contains unencodable characters in alphanumeric mode");
@@ -495,6 +592,12 @@ function makeAlphanumeric(text) {
     appendBits(ALPHANUMERIC_CHARSET.indexOf(text.charAt(i)), 6, bb);
   return new QrSegment(MODE_ALPHANUMERIC, text.length, bb);
 }
+
+// =================================================================================
+// Choose numeric, alphanumeric or UTF-8 byte encoding for the complete string.
+//
+// @param text - Input string to encode, possibly empty.
+// =================================================================================
 function makeSegments(text) {
   if (text === "")
     return [];
@@ -505,12 +608,33 @@ function makeSegments(text) {
   else
     return [makeBytes(toUtf8ByteArray(text))];
 }
+
+// =================================================================================
+// Check whether all characters fit the decimal digit mode.
+//
+// @param text - Text to check for decimal digits.
+// =================================================================================
 function isNumeric(text) {
   return NUMERIC_REGEX.test(text);
 }
+
+// =================================================================================
+// Check whether the text fits the limited QR alphanumeric alphabet.
+//
+// @param text - Text to check against the QR alphanumeric alphabet.
+// =================================================================================
 function isAlphanumeric(text) {
   return ALPHANUMERIC_REGEX.test(text);
 }
+
+// =================================================================================
+// Count segment headers and payload bits. Return infinity if a character count
+// would overflow the selected version's field.
+//
+// @param segs - Ordered list of encoded segments.
+// @param version - QR version whose character count widths determine the header
+//   sizes.
+// =================================================================================
 function getTotalBits(segs, version) {
   let result = 0;
   for (const seg of segs) {
@@ -521,6 +645,12 @@ function getTotalBits(segs, version) {
   }
   return result;
 }
+
+// =================================================================================
+// Convert text into UTF-8 bytes by reading the escaped bytes of its URI encoding.
+//
+// @param str - JavaScript string to convert to bytes.
+// =================================================================================
 function toUtf8ByteArray(str) {
   str = encodeURI(str);
   const result = [];
@@ -534,6 +664,12 @@ function toUtf8ByteArray(str) {
   }
   return result;
 }
+
+// =================================================================================
+// Count grid squares available after reserving the QR function patterns.
+//
+// @param ver - QR version from 1 to 40.
+// =================================================================================
 function getNumRawDataModules(ver) {
   if (ver < MIN_VERSION || ver > MAX_VERSION)
     throw new RangeError("Version number out of range");
@@ -546,9 +682,23 @@ function getNumRawDataModules(ver) {
   }
   return result;
 }
+
+// =================================================================================
+// Compute the payload capacity in bytes after reserving error correction space.
+//
+// @param ver - QR version from 1 to 40.
+// @param ecl - Error correction level tuple used to select the capacity table row.
+// =================================================================================
 function getNumDataCodewords(ver, ecl) {
   return Math.floor(getNumRawDataModules(ver) / 8) - ECC_CODEWORDS_PER_BLOCK[ecl[0]][ver] * NUM_ERROR_CORRECTION_BLOCKS[ecl[0]][ver];
 }
+
+// =================================================================================
+// Build the Reed-Solomon generator polynomial for the required number of
+// correction bytes.
+//
+// @param degree - Number of correction bytes in a block, from 1 to 255.
+// =================================================================================
 function reedSolomonComputeDivisor(degree) {
   if (degree < 1 || degree > 255)
     throw new RangeError("Degree out of range");
@@ -567,15 +717,37 @@ function reedSolomonComputeDivisor(degree) {
   }
   return result;
 }
+
+// =================================================================================
+// Divide a data block by the generator polynomial to obtain its correction bytes.
+//
+// @param data - Data bytes for one block.
+// @param divisor - Generator coefficients returned by reedSolomonComputeDivisor.
+// =================================================================================
 function reedSolomonComputeRemainder(data, divisor) {
-  const result = divisor.map((_) => 0);
+  const result = divisor.map(
+
+    // Start the remainder with one zero byte per generator coefficient.
+    (_) => 0
+  );
   for (const b of data) {
     const factor = b ^ result.shift();
     result.push(0);
-    divisor.forEach((coef, i) => result[i] ^= reedSolomonMultiply(coef, factor));
+    divisor.forEach(
+
+      // Combine each scaled coefficient with its matching remainder byte.
+      (coef, i) => result[i] ^= reedSolomonMultiply(coef, factor)
+    );
   }
   return result;
 }
+
+// =================================================================================
+// Multiply two bytes in the finite field used for QR error correction.
+//
+// @param x - First byte, from 0 to 255.
+// @param y - Second byte, from 0 to 255.
+// =================================================================================
 function reedSolomonMultiply(x, y) {
   if (x >>> 8 !== 0 || y >>> 8 !== 0)
     throw new RangeError("Byte out of range");
@@ -586,6 +758,20 @@ function reedSolomonMultiply(x, y) {
   }
   return z;
 }
+
+// =================================================================================
+// Find the smallest allowed version that fits, optionally raise the correction
+// level and pad the encoded segments to capacity.
+//
+// @param segs - Ordered segments to pack into the symbol.
+// @param ecl - Requested error correction level tuple.
+// @param minVersion - Smallest version to try, defaulting to 1.
+// @param maxVersion - Largest version allowed, defaulting to 40.
+// @param mask - Mask pattern from 0 to 7. The default of -1 selects one
+//   automatically.
+// @param boostEcl - Allow stronger correction at the same size, enabled by
+//   default.
+// =================================================================================
 function encodeSegments(segs, ecl, minVersion = 1, maxVersion = 40, mask = -1, boostEcl = true) {
   if (!(MIN_VERSION <= minVersion && minVersion <= maxVersion && maxVersion <= MAX_VERSION) || mask < -1 || mask > 7)
     throw new RangeError("Invalid value");
@@ -617,11 +803,27 @@ function encodeSegments(segs, ecl, minVersion = 1, maxVersion = 40, mask = -1, b
   appendBits(0, (8 - bb.length % 8) % 8, bb);
   for (let padByte = 236; bb.length < dataCapacityBits; padByte ^= 236 ^ 17)
     appendBits(padByte, 8, bb);
-  const dataCodewords = Array.from({ length: Math.ceil(bb.length / 8) }, () => 0);
-  bb.forEach((b, i) => dataCodewords[i >>> 3] |= b << 7 - (i & 7));
+  const dataCodewords = Array.from({ length: Math.ceil(bb.length / 8) },
+
+    // Reserve an empty byte for each group of eight payload bits.
+    () => 0
+  );
+  bb.forEach(
+
+    // Place each bit in its output byte, starting at the high bit.
+    (b, i) => dataCodewords[i >>> 3] |= b << 7 - (i & 7)
+  );
   return new QrCode(version, ecl, dataCodewords, mask);
 }
 
+// =================================================================================
+// Encode text or bytes into a QR grid and apply the requested border and color
+// settings before notifying the caller.
+//
+// @param data - Text or an array of bytes to encode.
+// @param options - Optional settings for correction, versions, mask, border,
+//   inversion and the onEncoded callback.
+// =================================================================================
 function encode(data, options) {
   const {
     ecc = "L",
@@ -650,55 +852,127 @@ function encode(data, options) {
     types: qr.types
   }, border);
   if (options?.invert)
-    result.data = result.data.map((row) => row.map((mod) => !mod));
+    result.data = result.data.map(
+
+      // Rebuild the row with its colors reversed.
+      (row) => row.map(
+
+        // Swap light and dark for this square.
+        (mod) => !mod
+      )
+    );
   options?.onEncoded?.(result);
   return result;
 }
+
+// =================================================================================
+// Expand the color and type grids in place to include the requested quiet zone.
+//
+// @param input - QR grid whose size, data rows and type rows are updated in place.
+// @param border - Number of blank squares per edge, defaulting to one.
+// =================================================================================
 function addBorder(input, border = 1) {
   if (!border)
     return input;
   const { size } = input;
   const newSize = size + border * 2;
   input.size = newSize;
-  input.data.forEach((row) => {
-    for (let i = 0; i < border; i++) {
-      row.unshift(false);
-      row.push(false);
+  input.data.forEach(
+
+    // Pad both ends of each existing row with light squares.
+    (row) => {
+      for (let i = 0; i < border; i++) {
+        row.unshift(false);
+        row.push(false);
+      }
     }
-  });
+  );
   for (let i = 0; i < border; i++) {
-    input.data.unshift(Array.from({ length: newSize }, (_) => false));
-    input.data.push(Array.from({ length: newSize }, (_) => false));
+    input.data.unshift(Array.from({ length: newSize },
+
+      // Fill the new top edge with light squares.
+      (_) => false
+    ));
+    input.data.push(Array.from({ length: newSize },
+
+      // Fill the new bottom edge with light squares.
+      (_) => false
+    ));
   }
   const b = QrCodeDataType.Border;
-  input.types.forEach((row) => {
-    for (let i = 0; i < border; i++) {
-      row.unshift(b);
-      row.push(b);
+  input.types.forEach(
+
+    // Mark the added columns as border cells in the parallel type grid.
+    (row) => {
+      for (let i = 0; i < border; i++) {
+        row.unshift(b);
+        row.push(b);
+      }
     }
-  });
+  );
   for (let i = 0; i < border; i++) {
-    input.types.unshift(Array.from({ length: newSize }, (_) => b));
-    input.types.push(Array.from({ length: newSize }, (_) => b));
+    input.types.unshift(Array.from({ length: newSize },
+
+      // Label the new top row as border cells.
+      (_) => b
+    ));
+    input.types.push(Array.from({ length: newSize },
+
+      // Label the new bottom row as border cells.
+      (_) => b
+    ));
   }
   return input;
 }
+
+// =================================================================================
+// Read a grid square or use the caller's fallback outside the grid.
+//
+// @param data - Square grid of light and dark cells.
+// @param x - Zero-based column from the left.
+// @param y - Zero-based row from the top.
+// @param defaults - Value outside the grid, defaulting to false for a light
+//   square.
+// =================================================================================
 function getDataAt(data, x, y, defaults = false) {
   if (x < 0 || y < 0 || x >= data.length || y >= data.length)
     return defaults;
   return data[y][x];
 }
 
+// =================================================================================
+// Build a text version of the code with a configurable character per square.
+//
+// @param data - Text or bytes to encode.
+// @param options - Encoding settings and optional light and dark characters, empty
+//   by default.
+// =================================================================================
 function renderUnicode(data, options = {}) {
   const {
     whiteChar = "\u2588",
     blackChar = "\u2591"
   } = options;
   const result = encode(data, options);
-  return result.data.map((row) => {
-    return row.map((mod) => mod ? blackChar : whiteChar).join("");
-  }).join("\n");
+  return result.data.map(
+
+    // Join the characters in one grid row into a line of text.
+    (row) => {
+      return row.map(
+
+        // Select the configured character for a light or dark square.
+        (mod) => mod ? blackChar : whiteChar
+      ).join("");
+    }
+  ).join("\n");
 }
+
+// =================================================================================
+// Render the text grid with terminal escape codes for black and white
+// backgrounds.
+//
+// @param data - Text or bytes to encode.
+// @param options - Optional QR encoding settings, empty by default.
+// =================================================================================
 function renderANSI(data, options = {}) {
   return renderUnicode(data, {
     ...options,
@@ -706,6 +980,13 @@ function renderANSI(data, options = {}) {
     whiteChar: "\x1B[47m\u3000\x1B[0m"
   });
 }
+
+// =================================================================================
+// Compress two grid rows into one line using Unicode half blocks.
+//
+// @param data - Text or bytes to encode.
+// @param options - Optional QR encoding settings, empty by default.
+// =================================================================================
 function renderUnicodeCompact(data, options = {}) {
   const platte = {
     WHITE_ALL: "\u2588",
@@ -716,6 +997,8 @@ function renderUnicodeCompact(data, options = {}) {
   const result = encode(data, options);
   const WHITE = false;
   const BLACK = true;
+
+  // Treat the missing half of an odd final row as dark.
   const at = (x, y) => getDataAt(result.data, x, y, true);
   const lines = [];
   let line = "";
@@ -736,6 +1019,14 @@ function renderUnicodeCompact(data, options = {}) {
   return lines.join("\n");
 }
 
+// =================================================================================
+// Turn the encoded grid into SVG markup with a background and a path for the dark
+// squares.
+//
+// @param data - Text or bytes to encode, such as a room invitation URL.
+// @param options - Encoding and drawing settings, empty by default. Each square
+//   defaults to 10 pixels with black on white.
+// =================================================================================
 function renderSVG(data, options = {}) {
   const result = encode(data, options);
   const {

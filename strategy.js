@@ -1,17 +1,52 @@
+// =================================================================================
+// Choose cards for Bonsai bots using their own hand and public information. The
+// game engine checks the resulting action before applying it.
+// =================================================================================
+
 import { advance, done, moves, next, offset, owner, rank } from './moves.js'
 
+// =================================================================================
+// Recognize ranks that can move a pawn out of the nest.
+//
+// @param r - Card rank from 1 to 13, or 0 for a Joker.
+// =================================================================================
 const opener = (r) => r === 0 || r === 1 || r === 13
+
+// =================================================================================
+// Treat the opposite seat as a teammate only in four-player games.
+//
+// @param g - Bot view containing the turn and player count.
+// @param i - Zero-based seat to compare with the bot's seat.
+// =================================================================================
 const allied = (g, i) => i === g.turn || (g.n === 4 && i === next(g, g.turn, 2))
+
+// =================================================================================
+// Count forward steps between two track positions.
+// Adding the track length handles moves that cross position zero.
+//
+// @param from - Starting track hole, numbered 0 through 67.
+// @param to - Destination track hole, numbered 0 through 67.
+// =================================================================================
 const distance = (from, to) => (to - from + 68) % 68
 const WIN = 10000
 
+// =================================================================================
 // Estimate a card's usefulness for a seat without knowing its other cards.
+//
+// @param g - Bot's view of the current board and turn.
+// @param seat - Zero-based seat that might receive or keep the card.
+// @param r - Rank to evaluate, using 0 for a Joker.
+// =================================================================================
 function usefulness(g, seat, r) {
   const view = { ...g, turn: seat }
   const first = owner(view) * 4
   const pieces = g.pawns.slice(first, first + 4)
   if (opener(r) && pieces.includes(-2) && !pieces.includes(-1))
-    return pieces.every((p) => p === -2) ? 50 : 26
+    return pieces.every(
+
+      // An opener is especially valuable when all four pawns are stuck in the nest.
+      (p) => p === -2
+    ) ? 50 : 26
   if (r === 4 && pieces.includes(-1)) return 44
   if (moves(view, r).next().done) return 0
   if (r === 7) return 24
@@ -22,6 +57,12 @@ function usefulness(g, seat, r) {
   return r === 11 ? 19 : r === 4 ? 2 : r
 }
 
+// =================================================================================
+// Choose passes one at a time, balancing what the recipient gains against the
+// cost of giving up each card.
+//
+// @param g - Bot view with its own hand, board, seat and required pass count.
+// =================================================================================
 function exchange(g) {
   const target = next(g, g.turn, g.n === 4 ? 2 : 1)
   const remaining = g.hand.slice()
@@ -30,9 +71,17 @@ function exchange(g) {
     let best = -Infinity, index
     for (const [j, card] of remaining.entries()) {
       const r = rank(card)
-      const spare = remaining.some((c) => c !== card && (opener(r) ? opener(rank(c)) : rank(c) === r))
+      const spare = remaining.some(
+
+        // Look for another copy of this rank or another way out of the nest.
+        (c) => c !== card && (opener(r) ? opener(rank(c)) : rank(c) === r)
+      )
       let keep = usefulness(g, g.turn, r)
-      if (r === 4 && remaining.some((c) => opener(rank(c)))) keep = Math.max(keep, 20)
+      if (r === 4 && remaining.some(
+
+        // Keep a four handy if a pawn could soon leave its start backward.
+        (c) => opener(rank(c))
+      )) keep = Math.max(keep, 20)
       const value = (g.n === 4 ? 1 : -1) * usefulness(g, target, r) - keep * (spare ? 0.3 : 0.85)
       if (value > best) {
         best = value
@@ -44,8 +93,13 @@ function exchange(g) {
   return { cards }
 }
 
+// =================================================================================
 // Count progress relative to each pawn's own start. Reward filling the deepest
 // home holes first so the next pawn can enter without being blocked.
+//
+// @param base - First track hole after the pawn's start.
+// @param pos - Pawn position code, including nest, start and home positions.
+// =================================================================================
 function progress(base, pos) {
   if (pos === -2) return 0
   if (pos === -1) return 24
@@ -53,8 +107,16 @@ function progress(base, pos) {
   return 25 + distance(base, pos)
 }
 
+// =================================================================================
 // Estimate capture exposure from unseen ranks. Check the actual path so
 // occupied starts, private home entrances and backward fours are respected.
+//
+// @param g - Bot view with public hand sizes, track offsets and unseen rank
+//   estimates.
+// @param p - Candidate board indexed by pawn ID.
+// @param id - Pawn on the shared track whose exposure to capture is being
+//   estimated.
+// =================================================================================
 function danger(g, p, id) {
   let risk = 0
   for (let j = 0; j < p.length; j++) {
@@ -74,6 +136,13 @@ function danger(g, p, id) {
   return Math.min(0.36, risk * 0.024)
 }
 
+// =================================================================================
+// Rate a possible board from the bot's perspective, accounting for progress,
+// captures, blocked starts and how close each side is to winning.
+//
+// @param g - Bot view with seat weights, threat estimates and risk tolerance.
+// @param p - Candidate board indexed by pawn ID.
+// =================================================================================
 function score(g, p) {
   let total = 0
   for (let seat = 0; seat < g.n; seat++) {
@@ -104,8 +173,15 @@ function score(g, p) {
   return total
 }
 
+// =================================================================================
 // Keep distinct outcomes only. Split sevens can reach the same board in
 // many orders. Preserve the original path index for validation by act().
+//
+// @param g - Bot view with scoring estimates and a search deadline.
+// @param pawns - Starting board for this stage of the search.
+// @param hand - Card IDs still available to the bot.
+// @param limit - Maximum number of high-scoring plays to keep.
+// =================================================================================
 function candidates(g, pawns, hand, limit) {
   const best = []
   const ranks = new Set()
@@ -129,53 +205,107 @@ function candidates(g, pawns, hand, limit) {
       if (value === WIN) return [option]
       if (best.length === limit && best.at(-1).value >= value) continue
       best.push(option)
-      best.sort((a, b) => b.value - a.value)
+      best.sort(
+
+        // Keep the strongest boards first so the weakest can be dropped.
+        (a, b) => b.value - a.value
+      )
       if (best.length > limit) best.pop()
     }
   }
   return best
 }
 
+// =================================================================================
+// Return an exchange, discard or legal path index. Cache estimates on the bot's
+// view while comparing likely follow-up plays within a time limit.
+//
+// @param g - Bot's own hand and public game information. The search adds temporary
+//   estimates and a deadline to this view.
+// =================================================================================
 export function decide(g) {
   if (g.exchange) return exchange(g)
   // Reserve part of the 10 ms target for act() to validate and replay the move.
   g.deadline = performance.now() + 8
-  g.unseen = Array.from({ length: 14 }, (_, r) => (r ? 4 : 2) - (g.played?.[r] ?? 0))
+  g.unseen = Array.from({ length: 14 },
+
+    // Subtract public plays from the deck's four cards per rank and two Jokers.
+    (_, r) => (r ? 4 : 2) - (g.played?.[r] ?? 0)
+  )
   for (const card of g.hand) g.unseen[rank(card)]--
-  g.bases = g.counts.map((_, seat) => offset(g.n, seat))
-  const totals = g.bases.map((base, seat) =>
-    g.pawns.slice(seat * 4, seat * 4 + 4).reduce((sum, pos) => sum + progress(base, pos), 0))
-  const leader = Math.max(...totals.filter((_, i) => !allied(g, i)))
-  g.weights = totals.map((v, i) => allied(g, i) ? 1 : g.n === 3 && v < leader ? -0.45 : -0.85)
+  g.bases = g.counts.map(
+
+    // Cache the first track hole for each seat.
+    (_, seat) => offset(g.n, seat)
+  )
+  const totals = g.bases.map(
+
+    // Measure each seat's current progress to identify the leading opponent.
+    (base, seat) =>
+      g.pawns.slice(seat * 4, seat * 4 + 4).reduce(
+
+        // Add this pawn's progress relative to its own start.
+        (sum, pos) => sum + progress(base, pos), 0)
+  )
+  const leader = Math.max(...totals.filter(
+
+    // Exclude the bot and its partner from the race for the opposing lead.
+    (_, i) => !allied(g, i)
+  ))
+  g.weights = totals.map(
+
+    // Give less weight to a trailing opponent in a three-player game.
+    (v, i) => allied(g, i) ? 1 : g.n === 3 && v < leader ? -0.45 : -0.85
+  )
   g.caution = leader > totals[g.turn] + 100 ? 0.5 : 1
 
   const options = candidates(g, g.pawns, g.hand, 6)
   if (!options.length) {
     const first = owner(g) * 4
-    if (g.hand.length > 1 && g.pawns.slice(first, first + 4).every((v) => v === -2))
+    if (g.hand.length > 1 && g.pawns.slice(first, first + 4).every(
+
+      // Check whether every controlled pawn is stranded in the nest.
+      (v) => v === -2
+    ))
       return { discardAll: true }
     const normal = g.hand.filter(rank)
     const cards = normal.length ? normal : g.hand
-    return { card: cards.find((c) => !opener(rank(c)) && rank(c) !== 7) ?? cards[0], path: 0 }
+    return { card: cards.find(
+
+      // Prefer discarding a card that cannot open a nest or split a move.
+      (c) => !opener(rank(c)) && rank(c) !== 7
+    ) ?? cards[0], path: 0 }
   }
 
   // Forecast two more plays from our hand, discounting the gains because
   // other players may disrupt the plan. Stop at the last complete comparison.
   let best = options[0]
   if (options.length > 1) {
-    const plans = options.map((move) => ({
-      move, current: move, hand: g.hand, value: move.value + Math.random() * 0.5,
-    }))
+    const plans = options.map(
+
+      // Start a separate forecast for each move with a small random tie breaker.
+      (move) => ({
+        move, current: move, hand: g.hand, value: move.value + Math.random() * 0.5,
+      })
+    )
     for (const discount of [0.65, 0.35]) {
       for (const plan of plans) {
         if (!plan.current || plan.hand.length === 1) continue
-        plan.hand = plan.hand.filter((c) => c !== plan.current.card)
+        plan.hand = plan.hand.filter(
+
+          // Remove the simulated play from the cards available for the next turn.
+          (c) => c !== plan.current.card
+        )
         const [follow] = candidates(g, plan.current.p, plan.hand, 1)
         if (performance.now() >= g.deadline) return { card: best.card, path: best.path }
         if (follow) plan.value += discount * (follow.value - plan.current.value)
         plan.current = follow?.value === WIN ? null : follow
       }
-      best = plans.reduce((a, b) => a.value > b.value ? a : b).move
+      best = plans.reduce(
+
+        // Keep the plan with the greater discounted score.
+        (a, b) => a.value > b.value ? a : b
+      ).move
     }
   }
   return { card: best.card, path: best.path }
