@@ -1240,6 +1240,9 @@ function table(replay) {
   const discarding = playing && Object.values(g.options)[0]?.[0]?.length === 0
   const passing = !replay && me >= 0 && !won && g.exchange && !g.passed[me]
   const prompt = playing ? 'Your turn' : passing ? 'Pass cards' : ''
+  const dealerStatus = g.dealsLeft === 0
+    ? 'Last deal'
+    : g.dealsLeft + (g.dealsLeft === 1 ? ' more deal' : ' more deals')
   document.title = prompt ? prompt + ' · Bonsai' : 'Bonsai · Online card game'
   const title = won
     ? (r.n === 4 ? 'Team ' + ((g.winner % 2) + 1) : esc(r.players[g.winner])) + ' wins!'
@@ -1300,6 +1303,7 @@ function table(replay) {
       <div class="controls">
         ${guestKey ? 'Guest' : '<a href="/">← Games</a>'}
         · Hand ${g.round} · Dealer ${esc(r.players[g.dealer])}
+        ${won || g.dealsLeft == null ? '' : `<span class="dealer-status">· ${dealerStatus}</span>`}
         <div class="seats">
           ${r.n === 4 ? `
             <fieldset><legend>Team 1</legend>${seats[0]}${seats[2]}</fieldset>

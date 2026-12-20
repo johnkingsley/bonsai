@@ -54,6 +54,18 @@ export function start(n) {
 }
 
 // =================================================================================
+// Count deals after the current hand before the dealer changes. Two players
+// get six cards each until the final three-card hand. At larger tables, every
+// deal after the opener needs four cards per player and leftovers go unused.
+//
+// @param g - Game after a hand has been dealt. Only the seat count and number
+//   of undealt cards are used.
+// =================================================================================
+export function dealsLeft(g) {
+  return g.n === 2 ? Math.ceil(g.deck.length / 12) : Math.floor(g.deck.length / (4 * g.n))
+}
+
+// =================================================================================
 // Refill the deck when needed and set up the next hand, exchange and turn in
 // place.
 //

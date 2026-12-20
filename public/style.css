@@ -552,6 +552,11 @@ h3 {
   overflow-wrap: anywhere;
 }
 
+.dealer-status {
+  display: inline-block;
+  font-weight: bold;
+}
+
 .board .move-arrow {
   fill: none;
   stroke-width: 2.5;

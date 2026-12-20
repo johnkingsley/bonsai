@@ -98,6 +98,7 @@ test('only the host controls seats and only their owners can exchange cards',
     assert.deepEqual(watching.game.hand, [])
     assert.deepEqual(watching.game.options, {})
     for (const view of [started, other, watching]) {
+      assert.equal(view.game.dealsLeft, 4)
       for (const field of ['deck', 'hands', 'passes', 'played']) assert.equal(Object.hasOwn(view.game, field), false)
     }
 

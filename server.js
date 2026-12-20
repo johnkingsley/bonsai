@@ -11,7 +11,7 @@ import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto'
 import { promisify } from 'node:util'
 import { guard, throttle, securityEvent, recordFailure } from './security.js'
 import { configureTurn } from './turn.js'
-import { start, act, choices, bot, canDiscardAll } from './game.js'
+import { start, act, choices, bot, canDiscardAll, dealsLeft } from './game.js'
 
 // Storage and session helpers
 const dir = process.env.DATA_DIR || 'data'
@@ -478,6 +478,7 @@ function view(r, uid, rev) {
     const hand = hands[me] ?? []
     room.game = {
       n, dealer, pawns, round, history, exchange, turn, winner, playCount,
+      dealsLeft: dealsLeft(r.g),
       counts: hands.map(
 
         // Report hand sizes without revealing other players' cards.

@@ -5,7 +5,7 @@
 
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { start, act, bot, choices } from '../game.js'
+import { start, act, bot, choices, dealsLeft } from '../game.js'
 
 // =================================================================================
 // Start a four-player turn with a known hand and optional pawn positions.
@@ -270,5 +270,25 @@ for (const n of [2, 3, 4])
         // Check the expected size of each new hand for this player count.
         (h) => h.length === (n === 2 ? 6 : 4)
       ))
+    }
+  )
+
+for (const [n, total] of [[2, 5], [3, 4], [4, 3]])
+  test(n + ' players count down to the next dealer and reset after rotation',
+
+    // End each hand with one blocked card so the real deal logic advances the deck.
+    () => {
+      const g = start(n)
+      const dealer = g.dealer
+      for (let left = total - 1; left >= 0; left--) {
+        assert.equal(g.dealer, dealer)
+        assert.equal(dealsLeft(g), left)
+        g.exchange = 0
+        for (const hand of g.hands) hand.length = 0
+        g.hands[g.turn].push(1)
+        act(g, g.turn, { card: 1, path: 0 })
+      }
+      assert.equal(g.dealer, (dealer + 1) % n)
+      assert.equal(dealsLeft(g), total - 1)
     }
   )
