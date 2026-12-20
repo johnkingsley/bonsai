@@ -452,6 +452,8 @@ function view(r, uid, rev) {
     ),
   }
   room.joined = me >= 0 || viewer >= 0 || room.host
+  // Invitation previews identify the creator by their room display name only.
+  if (!room.joined) room.creatorName = member(r, r.host).name
   if (!r.g && room.joined) {
     room.scheduled = r.scheduled
     room.bots = r.players.map(

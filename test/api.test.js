@@ -72,6 +72,27 @@ async function setup(t) {
   return { host, code, browser }
 }
 
+test('guest previews identify the creator even when someone else has the first seat',
+
+  // Keep account identifiers and the rest of the viewer list out of invitations.
+  async (t) => {
+    const { host, code, browser } = await setup(t)
+    const visitor = browser()
+    const preview = await visitor('view', { code })
+    assert.equal(preview.creatorName, 'Host')
+    const lobby = await browser()('join', { code, name: 'Player' })
+    await host('configure', { code, rev: lobby.rev, name: 'Pat & Jo', seat: 0, role: 'viewer', index: 0 })
+    const updated = await visitor('view', { code })
+    assert.equal(updated.players[0], 'Player')
+    assert.equal(updated.creatorName, 'Pat & Jo')
+    assert.equal(updated.viewers, undefined)
+    assert.ok(!JSON.stringify(updated).includes('host@example.test'))
+    await visitor('join', { code, name: 'Guest', creatorName: 'Someone else' }, 400)
+    await visitor('configure', { code, rev: updated.rev, name: 'Someone else' }, 401)
+    assert.equal((await visitor('view', { code })).creatorName, 'Pat & Jo')
+  }
+)
+
 test('only the host controls seats and only their owners can exchange cards',
 
   // Follow a real deal from the lobby to the first turn, checking each

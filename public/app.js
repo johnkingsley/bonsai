@@ -1059,11 +1059,47 @@ function seatPicker(r, seat) {
 }
 
 // =================================================================================
+// Show guests the invitation before the seating chart. Keep the form in place
+// while the host edits the game so polling never interrupts typing.
+// =================================================================================
+function guestWelcome() {
+  const firstVisit = !$('.guest-welcome')
+  if (firstVisit) {
+    main.innerHTML = /* HTML */ `
+      <section class="panel guest-welcome">
+        <div>You’ve been invited to</div>
+        <h2></h2>
+        <div>Created by <strong class="creator"></strong></div>
+        <div class="meeting-time"></div>
+        <p class="join-instructions"></p>
+        ${form('join', input('Your name', 'name', 'text', 'maxlength="24" autocomplete="nickname"'), 'Join game')}
+        <small>No account or sign-in required.</small>
+        <div class="brand"><img src="/logo.svg" alt="">Bonsai</div>
+      </section>
+    `
+  }
+  const panel = $('.guest-welcome')
+  const waiting = room.status === 'Waiting'
+  panel.querySelector('h2').textContent = room.name
+  panel.querySelector('.creator').textContent = room.creatorName
+  panel.querySelector('.meeting-time').textContent = when(room.time)
+  panel.querySelector('.join-instructions').textContent = waiting
+    ? 'Enter your name to join the game.'
+    : room.status === 'Finished' ? 'This game has ended. Enter your name to see the final board.'
+      : 'The game has started. Enter your name to watch.'
+  panel.querySelector('button').textContent = waiting ? 'Join game' : 'Watch game'
+  if (firstVisit && !recovery && !modal.open) panel.querySelector('input').focus()
+}
+
+// =================================================================================
 // Render waiting room controls and preserve a guest's unfinished name across
 // updates.
 // =================================================================================
 function lobby() {
   const r = room
+  const welcoming = !r.joined && !home.user && !guestKey
+  $('header').hidden = welcoming
+  if (welcoming) return guestWelcome()
   if (r.game) return table()
   if (guestKey && !r.joined) {
     main.innerHTML = '<section class="panel">This guest seat has been transferred. Ask the host for a new invitation.</section>'
@@ -1089,6 +1125,9 @@ function lobby() {
         ${r.host ? button('details', 'Edit details', '', 'plain') : ''}
       </div>
       <p>${when(r.time)} · ${r.status === 'Waiting' ? r.count + ' of ' + r.n + ' seats filled' : r.status}</p>
+      ${!home.user && r.viewer >= 0
+        ? '<p class="guest-waiting"><strong>You’re in!</strong> The host can now give you a seat. You can chat while you wait.</p>'
+        : ''}
       ${r.host ? `
         <label>Players
           <select name="n">
@@ -1843,6 +1882,7 @@ run(
   async () => {
     // Start by establishing the session, including for guests following a link.
     home = guestKey ? {} : await api('home')
+    if (code && !home.user && !guestKey) $('header').hidden = true
     welcome()
     if (invite && !home.user) auth(true)
     if (invite && home.user) {
@@ -1858,6 +1898,7 @@ run(
         offerRecovery()
         poll()
       } catch (e) {
+        $('header').hidden = false
         main.innerHTML = guestKey
           ? '<section class="panel">Guest session unavailable. Open the invitation again.</section>'
           : '<section class="panel">Game unavailable. <a href="/">Return home</a></section>'

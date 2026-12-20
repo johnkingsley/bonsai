@@ -478,6 +478,49 @@ h3 {
   margin-top: 16px;
 }
 
+.guest-welcome {
+  max-width: 480px;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.guest-welcome h2 {
+  margin: 6px 0 12px;
+}
+
+.guest-welcome .meeting-time,
+.guest-welcome small {
+  color: #53695c;
+}
+
+.guest-welcome .join-instructions {
+  border-top: 1px solid var(--line);
+  margin-top: 22px;
+  padding-top: 20px;
+}
+
+.guest-welcome form {
+  text-align: left;
+}
+
+.guest-welcome .brand {
+  justify-content: center;
+  gap: 6px;
+  margin-top: 24px;
+  font-size: 23px;
+  letter-spacing: -1px;
+}
+
+.guest-welcome .brand img {
+  width: 32px;
+}
+
+.guest-waiting {
+  background: #e6ede5;
+  border-radius: 10px;
+  padding: 12px 16px;
+}
+
 .row {
   border-bottom: 1px solid var(--line);
   padding: 14px 0;
