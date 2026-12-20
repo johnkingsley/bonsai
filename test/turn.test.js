@@ -6,7 +6,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createHmac } from 'node:crypto'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { configureTurn } from '../turn.js'
 
@@ -46,11 +46,14 @@ test('TURN fails closed on partial configuration and signs renewable credentials
       // Pass a URL path where only a hostname is allowed.
       () => configureTurn({ ...env, TURN_HOST: 'example.org/path' })
     )
-    for (const port of ['0', '65536', '5349', '49160', '49259', '3479/udp']) {
+    for (const port of ['0', '65536', '5349', '49160', '49260', '49309', '3479/udp']) {
       assert.throws(
 
         // Check rejection of malformed, reserved or out-of-range relay ports.
         () => configureTurn({ ...env, TURN_PORT: port }), /TURN_PORT/)
+    }
+    for (const port of ['49159', '49310']) {
+      assert.equal(typeof configureTurn({ ...env, TURN_PORT: port }), 'function')
     }
     const custom = configureTurn({ ...env, TURN_PORT: '3479' })
     assert.deepEqual(custom('guest', {}).iceServers[0].urls, [
@@ -78,5 +81,19 @@ test('TURN fails closed on partial configuration and signs renewable credentials
     assert.notEqual(renewed.iceServers[0].credential, server.credential)
     assert.equal(renewed.iceServers[0].username.slice(5), server.username.slice(5))
     assert.notEqual(issue('guest', {}, undefined, 1000000).iceServers[0].username, server.username)
+  }
+)
+
+test('Coturn and Docker reserve the same 150 UDP ports for 128 allocations',
+
+  // Check the deployed quotas and ensure Docker publishes the entire relay range.
+  () => {
+    const config = readFileSync(new URL('../deployment/turnserver.conf', import.meta.url), 'utf8')
+    const compose = readFileSync(new URL('../deployment/compose.turn.yaml', import.meta.url), 'utf8')
+    assert.match(config, /^user-quota=32$/m)
+    assert.match(config, /^total-quota=128$/m)
+    assert.match(config, /^min-port=49160$/m)
+    assert.match(config, /^max-port=49309$/m)
+    assert.ok(compose.includes('${TURN_IP}:49160-49309:49160-49309/udp'))
   }
 )

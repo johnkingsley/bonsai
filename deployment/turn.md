@@ -51,6 +51,8 @@ touch .turn/enabled
 deployment/compose config -q && deployment/compose build
 ```
 
+When upgrading from the 100-port configuration, allow the additional UDP ports 49260–49309 at the VPS provider and in the Docker forwarding path before recreating the containers. If a custom `TURN_PORT` falls within the expanded media range, move it outside 49160–49309 and update its firewall rules.
+
 After a successful build, replace both containers, including any left by a failed start. This preserves the database volume and works with standalone Compose 1.29.
 
 ```sh
@@ -66,11 +68,11 @@ Keep Coturn on its dedicated Docker network with one IPv4 address. At startup, B
 
 When testing two relayed players, look for a selected pair with two relay candidates on TURN_IP and different UDP ports. Check audio in both directions. Denials for private client addresses are expected during negotiation. A public IPv4 address denied by the IPv6 range indicates the old configuration is still active.
 
-Allow inbound UDP and TCP on TURN_PORT (default 3478), TCP 5349 for TLS, and UDP 49160–49259 for media. Apply the policy at the VPS provider and in Docker's forwarding path. [Docker publishing](https://docs.docker.com/engine/network/packet-filtering-firewalls/) can bypass host INPUT rules. Leave port 3000 on loopback. Keep administration ports closed. TURN traffic goes directly to Coturn. Apache and its Fail2ban jail only protect the web app.
+Allow inbound UDP and TCP on TURN_PORT (default 3478), TCP 5349 for TLS, and UDP 49160–49309 for media. Apply the policy at the VPS provider and in Docker's forwarding path. [Docker publishing](https://docs.docker.com/engine/network/packet-filtering-firewalls/) can bypass host INPUT rules. Leave port 3000 on loopback. Keep administration ports closed. TURN traffic goes directly to Coturn. Apache and its Fail2ban jail only protect the web app.
 
 From another network check the certificate with `openssl s_client -connect turn.example.org:5349 -servername turn.example.org -verify_hostname turn.example.org -verify_return_error </dev/null`. Join one table from two networks and enable voice on both. Check about:webrtc or chrome://webrtc-internals for relay candidates. On a network where direct connections fail, confirm a selected relay pair and two-way audio. Keep the call open through renewal and try reconnecting after ten minutes.
 
-Monitor `deployment/compose logs --tail=100 turn`, Docker network usage and VPS bandwidth alerts. Investigate repeated authentication errors or unexpected traffic. The pinned image defaults to disabled CLI and web administration. Our [Coturn configuration](turnserver.conf) disables public STUN and TCP relay destinations, blocks private and special-use addresses and limits each user to 16 allocations, with 96 overall. Bandwidth limits are 32,000 bytes/s per allocation and 1,500,000 bytes/s total in each direction. Review the image digest in Dockerfile.turn when applying security updates.
+Monitor `deployment/compose logs --tail=100 turn`, Docker network usage and VPS bandwidth alerts. Investigate repeated authentication errors or unexpected traffic. The pinned image defaults to disabled CLI and web administration. Our [Coturn configuration](turnserver.conf) disables public STUN and TCP relay destinations, blocks private and special-use addresses and limits each user to 32 allocations, with 128 overall. Bandwidth limits are 32,000 bytes/s per allocation and 1,500,000 bytes/s total in each direction. Review the image digest in Dockerfile.turn when applying security updates.
 
 ## Rotate or disable
 

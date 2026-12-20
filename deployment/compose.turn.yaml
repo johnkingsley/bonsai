@@ -26,7 +26,7 @@ services:
       - "${TURN_IP}:${TURN_PORT:-3478}:3478/udp"
       - "${TURN_IP}:${TURN_PORT:-3478}:3478/tcp"
       - "${TURN_IP}:5349:5349/tcp"
-      - "${TURN_IP}:49160-49259:49160-49259/udp"
+      - "${TURN_IP}:49160-49309:49160-49309/udp"
     networks: [turn-public]
     restart: unless-stopped
     read_only: true
