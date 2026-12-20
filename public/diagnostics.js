@@ -47,24 +47,48 @@ export function describeStats(report) {
 }
 
 // =================================================================================
+// Count relay candidates without exposing any participant's network addresses.
+//
+// @param routes - Set of ICE candidate lines for one end of the connection.
+// =================================================================================
+function relayCount(routes) {
+  let count = 0
+  for (const line of routes) {
+    if (/\btyp relay\b/i.test(line)) count++
+  }
+  return count
+}
+
+// =================================================================================
 // Explain the current attempt and the last failure without exposing addresses.
 //
 // @param peer - One participant's live audio connection and signaling progress.
+// @param now - Current time in milliseconds since the Unix epoch, defaulting to
+//   the browser clock.
 // =================================================================================
-export function describeConnection(peer) {
+export function describeConnection(peer, now = Date.now()) {
   const pc = peer.pc
-  if (!pc) return peer.issue || 'Waiting for an offer'
-  const policy = peer.relay ? 'TURN only' : peer.hasTurn ? 'Automatic · TURN available' : 'No TURN configured'
-  const lines = [policy + ' · ICE ' + pc.iceConnectionState]
-  lines.push('Local routes ' + peer.local.size + ' · Received ' + peer.remote.size)
+  const lines = []
+  if (peer.previous) lines.push('Last attempt · ' + peer.previous)
+  if (!pc) {
+    if (peer.retryAt) {
+      const seconds = Math.max(0, Math.ceil((peer.retryAt - now) / 1000))
+      lines.push(seconds ? 'Retrying in ' + seconds + ' s' : 'Retrying…')
+    } else lines.push(peer.previous ? 'Waiting for the other participant to retry' : 'Waiting for an offer')
+    return lines.join('\n')
+  }
+  const policy = peer.mode === 'udp' ? (peer.hasUdp ? 'Direct or TURN over UDP' : 'Direct only') :
+    'TURN over ' + peer.mode.toUpperCase()
+  lines.unshift(policy + ' · ICE ' + pc.iceConnectionState,
+    'Local routes ' + peer.local.size + ' · Remote routes ' + peer.remote.size,
+    'Relay routes · Local ' + relayCount(peer.local) + ' · Remote ' + relayCount(peer.remote))
   if (pc.connectionState !== 'connected') {
-    if (peer.failed) lines.push(peer.failed + ' · Waiting for retry')
-    else if (peer.complete && !peer.local.size) lines.push(peer.relay ? 'No TURN route found' : 'No local routes found')
+    if (peer.complete && !peer.local.size) lines.push(peer.mode !== 'udp' ? 'No TURN route found' : 'No local routes found')
     else if (!pc.remoteDescription) lines.push('Waiting for an answer')
     else if (peer.remoteComplete && !peer.remote.size) lines.push('No routes received from participant')
-    if (peer.issue) lines.push(peer.issue)
+    if (peer.quota) lines.push('TURN allocation quota exceeded (486)')
+    else if (peer.issue) lines.push(peer.issue)
   }
-  if (peer.previous) lines.push('Last attempt · ' + peer.previous)
   return lines.join('\n')
 }
 

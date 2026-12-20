@@ -3,7 +3,7 @@
 // connection details while this tab manages the microphone and playback.
 // =================================================================================
 
-import { failureReason, hasRelay, receive } from './ice.js'
+import { failureReason, hasRelay, iceConfig, nextMode, receive, retryDelay } from './ice.js'
 import { monitorVoice } from './diagnostics.js'
 
 const bar = document.querySelector('#voice')
@@ -136,7 +136,7 @@ function start(room, api, toast) {
       const state = peer.pc?.connectionState
       const name = nameOf(peer)
       labels.push(name + (state === 'connected' ? peer.mic ? '' : ' (muted)' :
-        state === 'failed' ? ' (retrying)' : ' (connecting)'))
+        state === 'failed' || peer.retryAt || (!peer.pc && peer.previous) ? ' (retrying)' : ' (connecting)'))
     }
     const message = !id ? 'Joining audio…' : labels.join(' · ') || 'Waiting for others to join audio'
     if (status.textContent !== message) status.textContent = message
@@ -228,7 +228,7 @@ function start(room, api, toast) {
     if (!peer.sdp || peers.get(peer.id) !== peer) return
     pending.set(peer.id, {
       to: peer.id, round: peer.round, sdp: peer.sdp, candidates: [...peer.local],
-      relay: peer.relay, failed: !!peer.failed, complete: peer.complete,
+      mode: peer.mode, quota: !!peer.quota, relay: peer.mode !== 'udp', failed: !!peer.failed, complete: peer.complete,
     })
     // Wake an idle poll without starting a second request during an active poll.
     if (timer !== undefined) {
@@ -240,9 +240,9 @@ function start(room, api, toast) {
   // The peer with the lower connection ID sends the offer and chooses the
   // retry policy. Both ends use the same policy for the entire round.
   async function connect(peer, offer) {
-    const pc = peer.pc = new RTCPeerConnection({
-      iceServers, iceTransportPolicy: peer.relay ? 'relay' : 'all',
-    })
+    const config = iceConfig(iceServers, peer.mode)
+    peer.hasUdp = hasRelay(config.iceServers)
+    const pc = peer.pc = new RTCPeerConnection(config)
     peer.started = Date.now()
     peer.round = offer?.round ?? crypto.getRandomValues(new Uint32Array(4)).join('-')
     peer.local = new Set()
@@ -272,7 +272,14 @@ function start(room, api, toast) {
     // can contain network addresses or credentials.
     pc.onicecandidateerror = event => {
       const service = /^turns?:/i.test(event.url) ? 'TURN' : 'ICE'
-      peer.issue = service + ' server error ' + event.errorCode
+      if (event.errorCode === 486) {
+        peer.quota = true
+        publish(peer)
+      } else if (event.errorCode === 701) {
+        peer.issue = service + ' endpoint unreachable (701)'
+      } else {
+        peer.issue = service + ' server error ' + event.errorCode
+      }
     }
 
     // Route an incoming audio track through the shared speaker control.
@@ -299,48 +306,64 @@ function start(room, api, toast) {
     publish(peer)
   }
 
-  // Rebuild only the affected connection. Alternate relay-only and normal
-  // attempts so a broken TURN service cannot permanently block a direct route.
+  // Release failed allocations before waiting. Only the offerer starts a new
+  // round. Tell the other browser to release its end of the old round too.
+  function pause(peer, reason, initiator, quota) {
+    const failures = (peer.failures ?? 0) + 1
+    const previous = [reason, quota ? 'TURN allocation quota exceeded (486)' : peer.issue].filter(Boolean).join(' · ')
+    const waiting = {
+      id: peer.id, name: peer.name, mic: peer.mic, round: peer.round, previous, failures,
+      mode: nextMode(iceServers, peer.mode),
+      retryAt: initiator ? Date.now() + retryDelay(failures, quota) : undefined,
+    }
+    peer.failed = true
+    publish(peer)
+    const finalSignal = pending.get(peer.id)
+    close(peer)
+    if (finalSignal) pending.set(peer.id, finalSignal)
+    peers.set(peer.id, waiting)
+  }
+
+  // Advance a single pair through direct and UDP routes, then TCP and TLS.
+  // A waiting answerer must ignore repeated polls carrying the old offer.
   async function sync(remote) {
     const { signal } = remote
     const initiator = id < remote.id
-    const hasTurn = hasRelay(iceServers)
     let peer = peers.get(remote.id)
-    let relay = false, previous
-    if (peer?.pc) {
-      const nextOffer = !initiator && signal && signal.round !== peer.round
-      const reason = failureReason(peer, signal, initiator, Date.now())
-      if (nextOffer || (initiator && reason)) {
-        previous = [reason || 'Other participant restarted', peer.issue].filter(Boolean).join(' · ')
-        relay = initiator && hasTurn && !peer.relay
-        close(peer)
-        peer = null
-      } else if (reason && !peer.failed) {
-        // The answering side must ask the offerer to start a fresh round.
-        peer.failed = reason
-        publish(peer)
-      }
+    if (!initiator && signal && peer?.round && signal.round !== peer.round) {
+      const previous = peer.previous && !peer.pc ? peer.previous : 'Other participant restarted'
+      close(peer)
+      peer = { id: remote.id, previous }
+      peers.set(peer.id, peer)
     }
     if (!peer) {
-      peer = { id: remote.id, previous }
+      peer = { id: remote.id, mode: 'udp' }
       peers.set(peer.id, peer)
     }
     peer.name = remote.name
     peer.mic = remote.mic
-    peer.hasTurn = !!hasTurn
+    if (peer.pc) {
+      const reason = failureReason(peer, signal, Date.now())
+      if (reason) {
+        pause(peer, reason, initiator, peer.quota || (signal?.round === peer.round && signal.quota))
+        return
+      }
+    } else if (initiator) {
+      if (Date.now() < peer.retryAt) return
+      peer.retryAt = undefined
+    } else {
+      if (!signal || signal.failed || signal.round === peer.round) return
+      peer.mode = signal.mode ?? (signal.relay ? nextMode(iceServers, 'udp') : 'udp')
+    }
     try {
-      if (!peer.pc && (initiator || signal)) {
-        peer.relay = initiator ? relay : !!signal.relay
+      if (!peer.pc) {
         await connect(peer, initiator ? null : signal)
       } else if (initiator && signal?.round === peer.round && peer.pc.signalingState === 'have-local-offer') {
         await peer.pc.setRemoteDescription({ type: 'answer', sdp: signal.sdp })
       }
-      if (peer.pc) await receive(peer, signal)
+      await receive(peer, signal)
     } catch {
-      close(peer)
-      if (!stopped) peers.set(remote.id, {
-        id: remote.id, name: remote.name, mic: remote.mic, issue: 'Audio negotiation failed',
-      })
+      if (peers.get(peer.id) === peer) pause(peer, 'Audio negotiation failed', initiator, peer.quota)
     }
   }
 
@@ -371,7 +394,7 @@ function start(room, api, toast) {
         turnExpires = result.turnExpires
         for (const peer of peers.values()) {
           try {
-            peer.pc?.setConfiguration({ iceServers, iceTransportPolicy: peer.relay ? 'relay' : 'all' })
+            peer.pc?.setConfiguration(iceConfig(iceServers, peer.mode))
           } catch {
             close(peer)
           }

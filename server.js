@@ -845,7 +845,11 @@ function validateAction(b) {
       const { to, sdp, round, candidates } = b.signal
       for (const key of Object.keys(b.signal)) {
         if (['to', 'sdp', 'round', 'candidates'].includes(key)) continue
-        check(['relay', 'failed', 'complete'].includes(key) && typeof b.signal[key] === 'boolean', invalid)
+        if (key === 'mode') {
+          check(['udp', 'tcp', 'tls'].includes(b.signal.mode), invalid)
+          continue
+        }
+        check(['relay', 'failed', 'complete', 'quota'].includes(key) && typeof b.signal[key] === 'boolean', invalid)
       }
       if (candidates !== undefined) {
         check(Array.isArray(candidates) && candidates.length <= 64, invalid)
