@@ -350,16 +350,52 @@ dialog[open]:has(article),
 }
 
 .sound-credits {
-  font-size: 0.6875rem;
+  border-top: 1px solid var(--line);
+  font-size: 14px;
   overflow-wrap: anywhere;
 }
 
-.sound-credits h3 {
-  font-size: 0.875rem;
+.sound-credits summary {
+  cursor: pointer;
+  padding: 12px 0;
+  font-weight: bold;
 }
 
-.sound-credits p {
-  margin: 6px 0;
+.sound-credits p,
+.sound-credits ul {
+  margin: 0 0 8px;
+  padding: 0;
+}
+
+.sound-credits li {
+  display: grid;
+  grid-template-columns: 1fr 1.3fr auto;
+  align-items: center;
+  gap: 10px;
+  border-top: 1px solid var(--line);
+  padding: 9px 0;
+}
+
+.sound-credits a {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.sound-credits li a:last-child {
+  white-space: nowrap;
+  font-size: 12px;
+}
+
+@media (max-width: 500px) {
+  .sound-credits li {
+    grid-template-columns: 1fr auto;
+    row-gap: 2px;
+  }
+
+  .sound-credits li a:last-child {
+    grid-column: 2;
+    grid-row: 1 / 3;
+  }
 }
 
 .close {

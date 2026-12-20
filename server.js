@@ -183,6 +183,7 @@ for (const [name, type] of Object.entries({
   'sounds.js': 'text/javascript',
   'counts.wav': 'audio/wav',
   'moves.wav': 'audio/wav',
+  'captures.wav': 'audio/wav',
   'diagnostics.js': 'text/javascript',
   'ice.js': 'text/javascript',
   'voice.js': 'text/javascript',

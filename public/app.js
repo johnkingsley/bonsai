@@ -4,7 +4,7 @@
 // The server supplies legal moves. This file previews them and sends the choice back.
 // =================================================================================
 
-import { prepareSounds, setupSounds, soundMove } from './sounds.js'
+import { captureClips, prepareSounds, setupSounds, soundMove } from './sounds.js'
 import { fireworks } from './fireworks.js'
 import { setupVoice } from './voice.js'
 
@@ -399,6 +399,18 @@ function editDetails() {
 // Display the rules, card actions and media credits.
 // =================================================================================
 function rules() {
+  const licenses = {
+    CC0: 'publicdomain/zero/1.0',
+    'CC BY 3.0': 'licenses/by/3.0',
+    'CC BY 4.0': 'licenses/by/4.0',
+  }
+  const credits = [
+    { id: 339369, label: 'Gate closing', title: 'big-gate-close.wav', by: 'newagesoup', license: 'CC BY 4.0' },
+    { id: 804776, label: 'Home bell', title: 'BELLHand-Samsung Galaxy Smartphone, CU_Desk, Winning Signal_Nicholas Judy_TDC', by: 'designerschoice', license: 'CC BY 4.0' },
+    { id: 668436, label: 'Victory', title: 'win.mp3', by: 'David819', license: 'CC0' },
+    { id: 332148, label: 'Fireworks', title: 'fireworks_city-periphery_2016.wav', by: 'matucha', license: 'CC BY 4.0' },
+    ...captureClips,
+  ]
   show(
     'How to play',
     /* HTML */ `
@@ -442,29 +454,26 @@ function rules() {
           <b>Jack</b>
           moves eleven or swaps with a different color on the track. Starts and homes are protected.
         </p>
-        <footer class="sound-credits">
-          <h3>Sound credits</h3>
+        <details class="sound-credits">
+          <summary><span aria-hidden="true">♫</span> Sound credits</summary>
           <p>
-            <a href="https://freesound.org/s/339369/" target="_blank" rel="noopener">big-gate-close.wav</a>
-            by newagesoup · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>.
-            Trimmed leading silence, lowered the volume and converted to 16 kHz mono.
+            Recordings from <a href="https://freesound.org/" target="_blank" rel="noopener">Freesound.org</a>
+            were converted to 16 kHz mono. Some clips were trimmed, faded or adjusted for volume.
           </p>
-          <p>
-            <a href="https://freesound.org/s/804776/" target="_blank" rel="noopener">BELLHand-Samsung Galaxy Smartphone, CU_Desk, Winning Signal_Nicholas Judy_TDC</a>
-            by designerschoice · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>.
-            Converted to 16 kHz mono.
-          </p>
-          <p>
-            <a href="https://freesound.org/s/668436/" target="_blank" rel="noopener">win.mp3</a>
-            by David819 · <a href="https://creativecommons.org/publicdomain/zero/1.0/" target="_blank" rel="noopener">Creative Commons 0</a>.
-            Lowered the volume and converted to 16 kHz mono.
-          </p>
-          <p>
-            <a href="https://freesound.org/s/332148/" target="_blank" rel="noopener">fireworks_city-periphery_2016.wav</a>
-            by matucha · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>.
-            Six-second excerpt with fades, converted to 16 kHz mono.
-          </p>
-        </footer>
+          <ul>
+            ${credits.map(
+
+              // Keep the original title available alongside the shorter game label.
+              ({ id, label, title, by, license }) => `
+                <li>
+                  <a href="https://freesound.org/s/${id}/" title="${esc(title)}" target="_blank" rel="noopener">${esc(label)}</a>
+                  <span>${esc(by)}</span>
+                  <a href="https://creativecommons.org/${licenses[license]}/" target="_blank" rel="noopener">${license}</a>
+                </li>
+              `
+            ).join('')}
+          </ul>
+        </details>
       </article>
     `
   )

@@ -6,6 +6,20 @@
 // counts.wav keeps all 13 numbers at their original speaking speed.
 // moves.wav starts with the swap and capture chimes, each 400 ms long.
 
+// Clip boundaries in captures.wav are seconds. The rules use the same list
+// for credits so each selectable recording has a matching source and license.
+export const captureClips = [
+  { start: 0, end: 4.1, id: 167448, label: 'Death is coming', title: 'PB Death is coming.wav', by: 'carmsie', license: 'CC BY 3.0' },
+  { start: 4.1, end: 7.6, id: 274448, label: 'Toilet flush', title: 'Toilet Flushing', by: 'lorenzgillner', license: 'CC0' },
+  { start: 7.6, end: 10.7, id: 320259, label: 'I am Death', title: 'I am Death.wav', by: 'nicktermer', license: 'CC0' },
+  { start: 10.7, end: 14.4, id: 362206, label: 'Wah-wah horn', title: 'horn_fail_wahwah_1.wav', by: 'TaranP', license: 'CC0' },
+  { start: 14.4, end: 15.56, id: 369005, label: 'Death groan', title: 'Death 01 (Mouth Fx) man voice', by: 'Flying_Deer_Fx', license: 'CC0' },
+  { start: 15.56, end: 19.31, id: 404329, label: 'Distant flush', title: 'Toilet Flush, European, Distant, Lid Up.wav', by: 'InspectorJ (www.jshaw.co.uk)', license: 'CC BY 4.0' },
+  { start: 19.31, end: 22.56, id: 412427, label: 'Acoustic guitar', title: 'Fail Sound Effect - Accoustic Guitar', by: 'florianreichelt', license: 'CC0' },
+  { start: 22.56, end: 27.41, id: 429196, label: 'Death song', title: 'death2', by: 'Katarina Rose (womb_affliction)', license: 'CC BY 4.0' },
+  { start: 27.41, end: 28.8, id: 94989, label: 'Bad chili', title: 'Bad Chili Fart.wav', by: 'deleted_user_1391979', license: 'CC0' },
+]
+
 const countDuration = 0.56
 const chimeDuration = 0.4
 const gateStart = 2 * chimeDuration
@@ -15,7 +29,7 @@ export const fireworksDuration = 6
 const button = document.querySelector('#game-sound')
 const counting = document.querySelector('#counting')
 const active = new Set()
-let context, counts, effects, effectsMuted = false, countMuted = false
+let context, counts, effects, captures, effectsMuted = false, countMuted = false
 try {
   // Keep both channels silent for players who used the old master mute.
   const legacyMute = localStorage.getItem('bonsai.gameMuted') === 'true'
@@ -91,9 +105,15 @@ export async function prepareSounds() {
       if (!response.ok) throw Error()
       return context.decodeAudioData(await response.arrayBuffer())
     }
+    const captureLoad = load('/captures.wav').catch(
+
+      // Keep the original chime available if the extra recording fails to load.
+      () => null
+    )
     const buffers = await Promise.all([load('/counts.wav'), load('/moves.wav')])
     counts = buffers[0]
     effects = buffers[1]
+    captures = await captureLoad
   } catch {
     for (const control of [button, counting]) {
       control.disabled = true
@@ -127,8 +147,10 @@ export function setupSounds() {
   // Toggle sound effects and persist the new setting.
   button.onclick = () => {
     effectsMuted = !effectsMuted
-    if (effectsMuted) silence(effects)
-    else prepareSounds()
+    if (effectsMuted) {
+      if (effects) silence(effects)
+      if (captures) silence(captures)
+    } else prepareSounds()
     render()
     remember('bonsai.effectsMuted', effectsMuted)
   }
@@ -193,7 +215,14 @@ export function soundMove(hop, index, pawns) {
     if (full) play(effects, winStart, effects.duration - fireworksDuration - winStart)
     else play(effects, bellStart, winStart - bellStart)
   }
-  if (hop.hit != null) play(effects, chimeDuration, chimeDuration, 0.46)
+  if (hop.hit != null) {
+    // Start near the end of the return flight, after the spoken number.
+    if (!captures) return play(effects, chimeDuration, chimeDuration, 0.46)
+    // A seven can capture on consecutive hops. Avoid layering several clips.
+    silence(captures)
+    const clip = captureClips[Math.floor(Math.random() * captureClips.length)]
+    play(captures, clip.start, clip.end - clip.start, 0.46)
+  }
 }
 
 // =================================================================================

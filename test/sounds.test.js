@@ -82,7 +82,7 @@ test('each hop plays a positive count, with separate block, swap and capture sou
         }
       }
     }
-    const { prepareSounds, setupSounds, soundMove, startFireworks } = await import('../public/sounds.js')
+    const { captureClips, prepareSounds, setupSounds, soundMove, startFireworks } = await import('../public/sounds.js')
     // The Start game gesture must unlock playback before any async work,
     // even though the table and its sound controls are still hidden.
     const loading = prepareSounds()
@@ -92,19 +92,28 @@ test('each hop plays a positive count, with separate block, swap and capture sou
     setupSounds()
     assert.equal(resumes, 1)
     for (const [index, to] of [67, 66, 65, 64].entries()) soundMove({ to }, index)
+    let draw = 0
+    t.mock.method(Math, 'random',
+
+      // Select a known capture clip without changing the game engine.
+      () => draw
+    )
     soundMove({ to: 65, hit: 0 }, 0)
     soundMove({ to: 10, swap: 0 }, 0)
     assert.deepEqual(playing.map(
 
       // Convert each clip offset to milliseconds to check counts and chimes.
       (p) => Math.round(p.offset * 1000)
-    ), [0, 560, 1120, 1680, 0, 400, 0])
+    ), [0, 560, 1120, 1680, 0, 0, 0])
     assert.deepEqual(playing.map(
 
       // Use each recording's sample rate to distinguish speech from effects.
       (p) => p.source.buffer.rate
     ), [24000, 24000, 24000, 24000, 24000, 16000, 16000])
-    assert.ok(playing[5].at > playing[4].at)
+    assert.equal(playing[5].at - playing[4].at, 0.46)
+    const captures = playing[5].source.buffer
+    assert.notEqual(captures, playing[6].source.buffer)
+    assert.equal(captures.duration, 28.8)
     soundMove({ to: -1 }, 0)
     assert.equal(playing.at(-1).offset, 0.8)
     assert.equal(playing.at(-1).at, 0)
@@ -171,6 +180,28 @@ test('each hop plays a positive count, with separate block, swap and capture sou
     counting.onclick()
     soundMove({ to: 6 }, 4)
     assert.equal(playing.at(-1).offset, 4 * 0.56)
+
+    // Sweep consecutive pawns while counting is off. Check every random
+    // interval, the actual recording boundaries and interruption on mute.
+    counting.onclick()
+    playing.length = 0
+    assert.equal(captureClips.length, 9)
+    let end = 0
+    for (const [i, clip] of captureClips.entries()) {
+      draw = (i + 0.5) / captureClips.length
+      soundMove({ to: 5, hit: 0 }, 0)
+      assert.equal(playing.length, i + 1)
+      const current = playing[i]
+      if (i) assert.ok(playing[i - 1].source.stopped)
+      assert.equal(current.source.buffer, captures)
+      assert.equal(current.offset, end)
+      assert.ok(current.duration > 0)
+      assert.equal(current.duration, clip.end - clip.start)
+      end = clip.end
+    }
+    assert.equal(end, captures.duration)
+    button.onclick()
+    assert.ok(playing.at(-1).source.stopped)
   }
 )
 
