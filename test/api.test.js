@@ -112,7 +112,19 @@ test('only the host controls seats and only their owners can exchange cards',
     await viewer('configure', assign, 401)
     const seated = await host('configure', assign)
     await host('start', { code, rev: lobby.rev }, 400)
-    const started = await host('start', { code, rev: seated.rev })
+    await host('start', { code, rev: seated.rev }, 400)
+    for (const avatar of [-1, 20, 'robot', null, 1.5, '1', [1]]) {
+      await player('avatar', { code, avatar }, 400)
+    }
+    await visitor('avatar', { code, avatar: 2 }, 400)
+    await player('avatar', { code, avatar: 2, seat: 0 }, 400)
+    const chosen = await player('avatar', { code, avatar: 19 })
+    assert.deepEqual(chosen.avatars, [null, 19])
+    await host('start', { code, rev: chosen.rev }, 400)
+    const ready = await host('avatar', { code, avatar: 0 })
+    const started = await host('start', { code, rev: ready.rev })
+    assert.deepEqual(started.avatars, [0, 19])
+    await player('avatar', { code, avatar: 1 }, 400)
     const other = await player('view', { code })
     const watching = await viewer('view', { code })
     assert.equal((await visitor('view', { code })).game, undefined)
@@ -207,5 +219,49 @@ test('guest sessions stay in their room and malformed requests leave state intac
     assert.equal((await replacement('recover', { code, seat: 1, key })).me, 1)
     await browser()('recover', { code, seat: 1, key }, 400)
     assert.equal((await borrowed('view', { code, guestKey })).joined, false)
+  }
+)
+
+test('bots get robots and only active game viewers can control their own reactions',
+
+  // Exercise the audience API without advancing the game revision or exposing IDs.
+  async (t) => {
+    const { host, code, browser } = await setup(t)
+    const viewer = browser(), outsider = browser()
+    await viewer('join', { code, name: 'Guest' })
+    const lobby = await viewer('avatar', { code, avatar: 9 })
+    assert.deepEqual(lobby.viewerAvatars, [9])
+    await viewer('react', { code, kind: 'sad' }, 400)
+    const seated = await host('configure', { code, rev: lobby.rev, seat: 1, role: 'bot' })
+    assert.deepEqual(seated.avatars, [null, 'robot'])
+    const ready = await host('avatar', { code, avatar: 6 })
+    const { rev } = await host('start', { code, rev: ready.rev })
+    await host('react', { code, kind: 'dance' }, 400)
+    await outsider('react', { code, kind: 'sad' }, 400)
+    await viewer('react', { code, kind: 'dance', name: 'Host' }, 400)
+    for (const kind of [null, ['sad'], 'sing']) await viewer('react', { code, kind }, 400)
+    await viewer('avatar', { code, rev, avatar: 3 }, 400)
+    await viewer('avatar', { code, rev: lobby.rev, avatar: 2 }, 400)
+    await viewer('avatar', { code, rev, seat: 0, avatar: 3 }, 400)
+    for (const kind of ['sad', 'dance']) {
+      await viewer('react', { code, kind, rev })
+      const result = await host('view', { code, rev })
+      assert.equal(result.same, true)
+      const [person] = result.activeViewers
+      assert.equal(person.name, 'Guest')
+      assert.equal(person.avatar, 9)
+      assert.equal(person.reaction, kind)
+      assert.ok(person.remaining > 0 && person.remaining <= 5000)
+      assert.equal(person.uid, undefined)
+    }
+    const late = browser()
+    await late('join', { code, name: 'Late' })
+    await late('avatar', { code, rev, avatar: 5 }, 400)
+    const audience = await host('view', { code, rev })
+    assert.equal(audience.same, true)
+    assert.equal(audience.activeViewers.at(-1).avatar, 0)
+    const preview = await outsider('view', { code })
+    assert.equal(preview.activeViewers, undefined)
+    assert.equal(preview.avatars, undefined)
   }
 )

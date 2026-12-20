@@ -4,6 +4,8 @@
 // Game rules live in game.js. Only view() prepares private game data for a player.
 // =================================================================================
 
+import { replayDuration } from './public/timing.js'
+import { animals } from './public/avatars.js'
 import { createServer } from 'node:http'
 import { readFileSync, mkdirSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
@@ -180,6 +182,7 @@ for (const [name, type] of Object.entries({
   'tree.webp': 'image/webp',
   'style.css': 'text/css',
   'fireworks.js': 'text/javascript',
+  'timing.js': 'text/javascript',
   'sounds.js': 'text/javascript',
   'counts.wav': 'audio/wav',
   'moves.wav': 'audio/wav',
@@ -187,6 +190,8 @@ for (const [name, type] of Object.entries({
   'diagnostics.js': 'text/javascript',
   'ice.js': 'text/javascript',
   'voice.js': 'text/javascript',
+  'avatars.js': 'text/javascript',
+  'home-dance.wav': 'audio/wav',
   'app.js': 'text/javascript',
   'uqr.js': 'text/javascript',
   'logo.svg': 'image/svg+xml',
@@ -385,6 +390,7 @@ function summary({ code, name, time, n, players, g }) {
 // Visible tabs poll every 1.1 seconds. Keep presence separate from game revisions
 // so arrivals and departures never interrupt a move or require a database write.
 const presence = new Map()
+const reactions = new Map()
 const playerWindow = 15000
 const viewerWindow = 10000
 setInterval(
@@ -392,6 +398,9 @@ setInterval(
   // Remove inactive participants from presence tracking and drop empty rooms.
   () => {
     const now = Date.now()
+    for (const [key, reaction] of reactions) {
+      if (reaction.until <= now) reactions.delete(key)
+    }
     for (const [code, people] of presence) {
       for (const [uid, seen] of people) {
         if (seen <= now - playerWindow) people.delete(uid)
@@ -426,7 +435,7 @@ function view(r, uid, rev) {
     presence.get(r.code).set(uid, now)
   }
   const result = {}
-  if (r.g && r.g.winner == null && (uid === r.host || viewer >= 0)) {
+  if (r.g && (me >= 0 || viewer >= 0)) {
     const seen = presence.get(r.code)
     result.activeViewers = r.viewers.filter(
 
@@ -435,8 +444,16 @@ function view(r, uid, rev) {
     )
       .map(
 
-        // Mark the requesting viewer in the active audience list.
-        (p) => p.name + (p.uid === uid ? ' (you)' : '')
+        // Share only public artwork and the remaining reaction time, never session IDs.
+        (p) => {
+          const reaction = reactions.get(r.code + ':' + p.uid)
+          const item = { name: p.name, self: p.uid === uid, avatar: p.avatar ?? 0 }
+          if (reaction?.until > now) {
+            item.reaction = reaction.kind
+            item.remaining = reaction.until - now
+          }
+          return item
+        }
       )
   }
   if (rev === r.rev) return { same: true, ...result }
@@ -455,7 +472,20 @@ function view(r, uid, rev) {
   room.joined = me >= 0 || viewer >= 0 || room.host
   // Invitation previews identify the creator by their room display name only.
   if (!room.joined) room.creatorName = member(r, r.host).name
+  if (room.joined) {
+    room.selfName = member(r, uid)?.name
+    room.avatars = r.players.map(
+
+      // Keep legacy games playable and reserve the robot for server-controlled seats.
+      (p, i) => p?.bot ? 'robot' : p?.avatar ?? (r.g ? i : null)
+    )
+  }
   if (!r.g && room.joined) {
+    room.viewerAvatars = r.viewers.map(
+
+      // An unassigned viewer still needs an explicit choice if seated.
+      (p) => p.avatar ?? null
+    )
     room.scheduled = r.scheduled
     room.bots = r.players.map(
 
@@ -529,10 +559,7 @@ function queue(r) {
   if (pending.has(r.code) || !bots(r)) return
   pending.add(r.code)
   const motion = r.g.history[0]?.motion ?? []
-  const playback = motion.reduce(
-
-    // Accumulate the duration of every hop in milliseconds.
-    (total, hop) => total + hop.duration, 0)
+  const playback = replayDuration(motion)
   setTimeout(
 
     // Reload the room after the delay, recheck whose turn it is and save the bot's
@@ -796,6 +823,8 @@ const actionFields = {
   view: ['after'],
   join: ['name', 'asGuest', 'asAccount'],
   configure: ['title', 'name', 'time', 'n', 'seat', 'role', 'index'],
+  avatar: ['avatar'],
+  react: ['kind'],
   start: [],
   play: ['cards', 'round', 'card', 'path', 'discardAll'],
   chat: ['text', 'after'],
@@ -823,6 +852,8 @@ function validateAction(b) {
     if (b[field] !== undefined) check(typeof b[field] === 'boolean', invalid)
   }
   if (b.time !== undefined) check(Number.isSafeInteger(b.time), 'Choose a future date and time.')
+  if (b.op === 'avatar') check(Number.isInteger(b.avatar) && b.avatar >= 0 && b.avatar < animals.length, invalid)
+  if (b.op === 'react') check(['sad', 'dance'].includes(b.kind), invalid)
   if (b.op === 'join') check(!(b.asGuest && b.asAccount), invalid)
   if (b.op === 'configure') {
     if (b.seat === undefined) check(b.role === undefined && b.index === undefined, invalid)
@@ -1035,6 +1066,17 @@ async function api(b, req, res) {
     if (participant && Number.isSafeInteger(b.after)) result.chat = recentChat(r.code, b.after)
     return result
   }
+  if (op === 'react') {
+    check(participant && me < 0 && r.g && r.g.winner == null, 'Only viewers can react during play.')
+    reactions.set(r.code + ':' + uid, { kind: b.kind, until: Date.now() + 5000 })
+    return view(r, uid, b.rev)
+  }
+  if (op === 'avatar') {
+    check(participant && !r.g, 'Choose your avatar before the game starts.')
+    participant.avatar = b.avatar
+    save(r)
+    return view(r, uid, b.rev)
+  }
   if (op === 'chat') {
     check(participant, 'Join the table to chat.')
     check(typeof b.text === 'string' && b.text.trim() && b.text.length <= 160,
@@ -1119,6 +1161,9 @@ async function api(b, req, res) {
     if (op === 'configure') configure(r, b)
     else {
       check(r.players.every(Boolean), 'Fill every seat before locking the game.')
+      for (const player of r.players) {
+        check(player.bot || player.avatar != null, 'Every player must choose an avatar first.')
+      }
       r.g = start(r.n)
     }
   } else if (op === 'play') {

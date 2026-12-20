@@ -3,33 +3,16 @@
 // and manage the player's sound preferences.
 // =================================================================================
 
-// counts.wav keeps all 13 numbers at their original speaking speed.
-// moves.wav starts with the swap and capture chimes, each 400 ms long.
+import {
+  captureClips, countDuration, chimeDuration, gateStart, bellStart, bellDuration, fireworksDuration, danceDuration,
+} from './timing.js'
 
-// Clip boundaries in captures.wav are seconds. The rules use the same list
-// for credits so each selectable recording has a matching source and license.
-export const captureClips = [
-  { start: 0, end: 4.1, id: 167448, label: 'Death is coming', title: 'PB Death is coming.wav', by: 'carmsie', license: 'CC BY 3.0' },
-  { start: 4.1, end: 7.6, id: 274448, label: 'Toilet flush', title: 'Toilet Flushing', by: 'lorenzgillner', license: 'CC0' },
-  { start: 7.6, end: 10.7, id: 320259, label: 'I am Death', title: 'I am Death.wav', by: 'nicktermer', license: 'CC0' },
-  { start: 10.7, end: 14.4, id: 362206, label: 'Wah-wah horn', title: 'horn_fail_wahwah_1.wav', by: 'TaranP', license: 'CC0' },
-  { start: 14.4, end: 15.56, id: 369005, label: 'Death groan', title: 'Death 01 (Mouth Fx) man voice', by: 'Flying_Deer_Fx', license: 'CC0' },
-  { start: 15.56, end: 19.31, id: 404329, label: 'Distant flush', title: 'Toilet Flush, European, Distant, Lid Up.wav', by: 'InspectorJ (www.jshaw.co.uk)', license: 'CC BY 4.0' },
-  { start: 19.31, end: 22.56, id: 412427, label: 'Acoustic guitar', title: 'Fail Sound Effect - Accoustic Guitar', by: 'florianreichelt', license: 'CC0' },
-  { start: 22.56, end: 27.41, id: 429196, label: 'Death song', title: 'death2', by: 'Katarina Rose (womb_affliction)', license: 'CC BY 4.0' },
-  { start: 27.41, end: 28.8, id: 94989, label: 'Bad chili', title: 'Bad Chili Fart.wav', by: 'deleted_user_1391979', license: 'CC0' },
-]
+export { captureClips, fireworksDuration }
 
-const countDuration = 0.56
-const chimeDuration = 0.4
-const gateStart = 2 * chimeDuration
-const bellStart = gateStart + 4.34
-const winStart = bellStart + 2.3695
-export const fireworksDuration = 6
 const button = document.querySelector('#game-sound')
 const counting = document.querySelector('#counting')
 const active = new Set()
-let context, counts, effects, captures, effectsMuted = false, countMuted = false
+let context, music, counts, effects, captures, effectsMuted = false, countMuted = false
 try {
   // Keep both channels silent for players who used the old master mute.
   const legacyMute = localStorage.getItem('bonsai.gameMuted') === 'true'
@@ -50,7 +33,7 @@ function silence(buffer) {
   for (const source of active) {
     if (buffer && source.buffer !== buffer) continue
     source.stop()
-    active.delete(source)
+    source.onended()
   }
 }
 
@@ -97,6 +80,12 @@ export async function prepareSounds() {
   if (context) return unlock()
   try {
     context = new AudioContext()
+
+    // Interrupted audio cannot finish until resumed. Drop those cues rather than
+    // holding a turn indefinitely or replaying stale counts after resuming.
+    context.onstatechange = () => {
+      if (context.state !== 'running') silence()
+    }
     unlock()
 
     // Fetch a recording and decode its audio for reuse throughout the game.
@@ -105,6 +94,11 @@ export async function prepareSounds() {
       if (!response.ok) throw Error()
       return context.decodeAudioData(await response.arrayBuffer())
     }
+    const musicLoad = load('/home-dance.wav').catch(
+
+      // Keep the visual dance available if music cannot load.
+      () => null
+    )
     const captureLoad = load('/captures.wav').catch(
 
       // Keep the original chime available if the extra recording fails to load.
@@ -114,6 +108,7 @@ export async function prepareSounds() {
     counts = buffers[0]
     effects = buffers[1]
     captures = await captureLoad
+    music = await musicLoad
   } catch {
     for (const control of [button, counting]) {
       control.disabled = true
@@ -150,6 +145,7 @@ export function setupSounds() {
     if (effectsMuted) {
       if (effects) silence(effects)
       if (captures) silence(captures)
+      if (music) silence(music)
     } else prepareSounds()
     render()
     remember('bonsai.effectsMuted', effectsMuted)
@@ -166,34 +162,68 @@ export function setupSounds() {
 }
 
 // =================================================================================
-// Schedule a slice of a recording. Offset, duration and delay are in seconds.
+// Schedule a recording slice and return its start time on the audio clock.
 //
 // @param buffer - Decoded recording containing the clip.
 // @param offset - Seconds from the beginning of the recording.
 // @param duration - Length of the clip in seconds.
-// @param delay - Seconds to wait before playback, defaulting to zero.
+// @param kind - A bell or home count may overlap the other. Default regular clips wait.
 // =================================================================================
-function play(buffer, offset, duration, delay = 0) {
+function play(buffer, offset, duration, kind = 'regular') {
   const source = context.createBufferSource()
   source.buffer = buffer
   source.connect(context.destination)
 
-  // Release the source from the active set when playback finishes.
-  source.onended = () => active.delete(source)
+  source.finished = new Promise(
+
+    // Release replay on normal completion or cancellation, even for a queued clip.
+    (resolve) => {
+
+      // A later ended event is harmless if mute already released the wait.
+      source.onended = () => {
+        active.delete(source)
+        resolve()
+      }
+    }
+  )
+  source.kind = kind
+  let start = context.currentTime
+  for (const queued of active) {
+    if (kind === 'homeCount' && queued.kind === 'bell') continue
+    if (kind === 'bell' && queued.kind === 'homeCount') continue
+    start = Math.max(start, queued.ends)
+  }
+  source.ends = start + duration
   active.add(source)
-  source.start(context.currentTime + delay, offset, duration)
+  source.start(start, offset, duration)
+  return start
 }
 
 // =================================================================================
-// Play the cues for a single hop using the updated pawn positions to distinguish
-// entering home from completing a color.
+// Wait for game audio without blocking on the separate voice chat context.
+//
+// @param allowBell - True only between consecutive home hops of the entering
+//   pawn. Defaults to false so all other movements wait for every cue.
+// =================================================================================
+export async function waitForSounds(allowBell = false) {
+  while (active.size) {
+    const pending = []
+    for (const source of active) {
+      if (!allowBell || source.kind !== 'bell') pending.push(source.finished)
+    }
+    if (!pending.length) return
+    await Promise.all(pending)
+  }
+}
+
+// =================================================================================
+// Play each count on landing. The first home landing also starts the bell.
 //
 // @param hop - Replay hop with a pawn ID, destination and any swap or capture.
 // @param index - Zero-based hop number across the whole card, including split
 //   sevens.
-// @param pawns - Board after landing, needed when a pawn enters home.
 // =================================================================================
-export function soundMove(hop, index, pawns) {
+export function soundMove(hop, index) {
   if (!effects || context.state !== 'running' || document.hidden) return
   if (hop.swap != null || hop.to < 0) {
     if (effectsMuted) return
@@ -201,28 +231,19 @@ export function soundMove(hop, index, pawns) {
     if (hop.to === -1) play(effects, gateStart, bellStart - gateStart)
     return
   }
-  if (!countMuted) play(counts, index * countDuration, countDuration)
-  if (effectsMuted) return
-  // Every color enters home on 68. Later hops in that lane use 69–71.
-  if (hop.to === 68) {
-    // A split seven can switch to a partner, so check the moving pawn's color.
-    const first = Math.floor(hop.id / 4) * 4
-    const full = pawns.slice(first, first + 4).every(
+  if (!countMuted) play(counts, index * countDuration, countDuration, hop.to >= 68 ? 'homeCount' : 'regular')
+  if (!effectsMuted && hop.to === 68) play(effects, bellStart, bellDuration, 'bell')
+}
 
-      // Check that each pawn of the moving color has reached its home lane.
-      (pos) => pos >= 68
-    )
-    if (full) play(effects, winStart, effects.duration - fireworksDuration - winStart)
-    else play(effects, bellStart, winStart - bellStart)
-  }
-  if (hop.hit != null) {
-    // Start near the end of the return flight, after the spoken number.
-    if (!captures) return play(effects, chimeDuration, chimeDuration, 0.46)
-    // A seven can capture on consecutive hops. Avoid layering several clips.
-    silence(captures)
-    const clip = captureClips[Math.floor(Math.random() * captureClips.length)]
-    play(captures, clip.start, clip.end - clip.start, 0.46)
-  }
+// =================================================================================
+// Play the capture effect when the captured pawn reaches its nest. The replay
+// waits for the spoken number before starting that return flight.
+// =================================================================================
+export function soundCapture() {
+  if (effectsMuted || !effects || context.state !== 'running' || document.hidden) return
+  if (!captures) return play(effects, chimeDuration, chimeDuration)
+  const clip = captureClips[Math.floor(Math.random() * captureClips.length)]
+  play(captures, clip.start, clip.end - clip.start)
 }
 
 // =================================================================================
@@ -236,9 +257,21 @@ export function startFireworks() {
     // Measure elapsed seconds with the browser clock during silent playback.
     return () => (performance.now() - start) / 1000
   }
-  const start = context.currentTime
-  play(effects, effects.duration - fireworksDuration, fireworksDuration)
+  const start = play(effects, effects.duration - fireworksDuration, fireworksDuration)
 
   // Read elapsed seconds directly from the audio timeline.
-  return () => context.currentTime - start
+  return () => Math.max(0, context.currentTime - start)
+}
+
+// =================================================================================
+// Queue the five-second home clip after every regular cue for the play.
+// Return the matching visual start in browser milliseconds, even when muted.
+// =================================================================================
+export function homeDance() {
+  const now = performance.now()
+  if (!context || context.state !== 'running' || document.hidden) return now
+  let start = context.currentTime
+  if (music && !effectsMuted) start = play(music, 0, danceDuration)
+  else for (const queued of active) start = Math.max(start, queued.ends)
+  return now + (start - context.currentTime) * 1000
 }

@@ -441,6 +441,27 @@ textarea {
   column-gap: 14px;
 }
 
+.seat-heading {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.seat-portrait {
+  flex: 0 0 48px;
+  height: 58px;
+}
+
+.seat-picker label {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.seat-picker .seat-heading {
+  flex: 1;
+}
+
 .lobby-title {
   display: flex;
   align-items: center;
@@ -1015,8 +1036,9 @@ dialog .actions button {
   padding-top: 8px;
 }
 
-.controls .watching {
-  max-height: 8rem;
+/* Let small groups fit even when names wrap. Keep long lists above the controls. */
+.controls .watching:has(> div:nth-child(5)) {
+  max-height: 17rem;
   overflow-y: auto;
 }
 
@@ -1639,4 +1661,50 @@ main.admin {
 .identity-options button,
 dialog strong {
   overflow-wrap: anywhere;
+}
+
+/* Portraits use fixed board coordinates and a compact layout off the board. */
+.avatar { pointer-events: none; vertical-align: middle; }
+.avatar[data-person] { overflow: visible; }
+.avatar-shadow {
+  opacity: 0;
+  transition: opacity 560ms linear;
+}
+.avatar:is(.speaking, .dancing, .sad) .avatar-shadow {
+  opacity: 1;
+  transition-duration: 160ms;
+}
+@media (prefers-reduced-motion: reduce) {
+  .avatar-shadow { transition: none; }
+}
+.avatar:not(.sad) .grief, .avatar:not(.dancing) .sparkle { display: none; }
+.lobby .avatar { width: 48px; height: 58px; margin-right: 6px; }
+.watching .avatar {
+  width: calc(54 * var(--board-unit, 1px));
+  height: calc(66 * var(--board-unit, 1px));
+  margin-right: 6px;
+}
+.seat-portrait .avatar { margin-right: 0; }
+.avatar-wait { font-weight: bold; color: #884523; }
+dialog:has(.avatar-grid) { width: min(640px, 96vw); }
+.avatar-grid {
+  display: grid;
+  grid-template-columns: repeat(5,minmax(0,1fr));
+  gap: 8px;
+}
+.avatar-grid button {
+  flex-direction: column;
+  color: var(--ink);
+  gap: 0;
+  border-radius: 14px;
+  padding: 4px 0 8px;
+  font-size: 14px;
+}
+.avatar-grid .avatar { width: 100%; height: clamp(54px, 10vh, 96px); }
+.avatar-grid button:hover, .avatar-grid button:focus-visible { outline: 2px solid var(--green); }
+.viewer-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.viewer-actions button { padding: 8px 10px; font-size: 14px; }
+@media (max-width: 520px) {
+  .avatar-grid { grid-template-columns: repeat(4,minmax(0,1fr)); gap: 5px; }
+  .avatar-grid button { font-size: 12px; }
 }

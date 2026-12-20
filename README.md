@@ -46,7 +46,11 @@ In the lobby or during play, type up to 160 characters below the header and pres
 
 Open **Audio** in the header to switch **Game sound effects** and **Counting** on or off independently. Your browser remembers both settings. Neither affects voice chat.
 
-The game says each number when the pawn lands, counting up from one even on backward moves. Ordinary hops are 560 ms apart, with a little extra time for captures. Split sevens count through all seven hops. A gate closes when a pawn lands on its starting block after leaving the nest. A bell rings when a pawn enters its home lane. The fourth pawn plays a victory sound instead, even if its teammate is still playing. Fireworks burst for six seconds over the winner’s nest or both winning teammates’ nests in four-player games. Muting the game silences the fireworks while keeping the display. A rising chime signals a swap. Each browser randomly picks one of nine sounds when a captured pawn returns to its nest. A new capture stops the previous clip during a sweep. The original falling chime plays if the capture recordings are unavailable.
+Spoken counts start at one, including on backward moves, and continue through all seven steps of a split seven. With counting enabled, a normal hop takes about 720 ms, including 160 ms of travel and a 560 ms count. A rising chime signals a swap. A gate closes when a pawn lands on its starting block after leaving the nest.
+
+A captured pawn returns after the count. Each captured pawn gets its own random sound. The next hop waits for that sound to finish, even when a seven sweeps several pawns. The original falling chime plays if the capture recordings are unavailable.
+
+The home bell rings on the first home landing while the pawn keeps moving and counting in its lane. After the last count and the bell finish, the pawn’s owner dances to music for five seconds before the next pawn moves. On the winning card, the bell and counts lead straight into six seconds of fireworks over the winning nests. During the fireworks, winners dance and losing players look sad. Bots follow the same rule. Viewers keep their own expressions. The fireworks replace the dance music. Other sounds play one at a time. Muting effects silences dance music and fireworks while keeping the visuals.
 
 Some browsers require a tap or keypress before sound can play. Hidden tabs and reduced-motion mode skip move animations and their sounds. The spoken numbers use locally stored clips generated with Kokoro’s Heart voice. No speech service or microphone access is needed.
 
@@ -129,11 +133,12 @@ For the Docker Compose plugin use `docker compose` in place of `docker-compose`.
 - If you open an invitation or enter a game code while signed in, choose your account or **Join as a different person**. The second option creates a separate guest in that tab. Enter their name, then hand over the tab. Refreshing keeps the guest in the game. Opening a game from **Your games** skips this choice.
 - Your account stays signed in elsewhere in the browser. Anyone who can navigate away from the guest tab could still use your account. Use a separate browser profile when lending the whole device.
 - Guests open the link or choose **Join with code**, then enter a display name. Everyone joins as a viewer. Any number of viewers can watch the board, including after play starts. Keep the invitation private. Viewers can send and receive text messages and join voice chat in the lobby and during play. They cannot see private hands or make moves.
-- During play, viewers see the current viewer count and names below **Recent plays**, with their own name marked **(you)**. The host sees the list below **Invite viewers**. A viewer disappears from the list about ten seconds after closing or hiding the game tab and reappears when they return.
+- During play, everyone at the table sees the active audience under **Recent plays**. Viewers can choose **Dance** or **Sad face**. Both viewer reactions last five seconds and are silent. A viewer disappears from the list about ten seconds after closing or hiding the game tab and reappears when they return.
 - Only the host can change the player count or assign seats. Choose a viewer in a color’s menu to give them that seat. Choose another seated player to swap places. Choosing **Bot** or **Open seat** moves the person to Viewers. You can do this with your own seat too. Red and green play blue and purple in a four-player game. Two or three players play individually. Reducing the player count moves people in removed seats to Viewers.
+- Players and viewers can change avatars only in the lobby. Each seated human must choose one of 20 animals before the game starts. Viewers who join after the start or skip the choice use the fox. Bots get robots. During play, avatars sit beside each player's nest. A capture gives the captured pawn’s owner a sad face for five seconds. A soft shadow fades in when a player or viewer speaks, dances or looks sad, then fades out more slowly. In voice chat, the browser uses each microphone’s audio level to animate the corresponding mouth and head.
 - Fill every seat with a player or bot and choose **Lock and start**. This locks the lineup and deals immediately, even for all-bot games. The scheduled time is a meeting time. Only the host starts the game.
 - Select cards and confirm the exchange. On your turn select a playable card and choose a move for a pawn labeled A, B, C, or D. Selecting a move keeps its arrow on the board. Pawns stay in place until you press **Play**. For sevens, choose moves until all seven steps are allocated.
-- After confirmation, pawns hop one space at a time and swaps move both pawns together. The next player’s controls become available when the move finishes. Turn on reduced motion in your device settings to skip animations.
+- After confirmation, pawns hop one space at a time and swaps move both pawns together. The next player’s controls become available once the move and its sounds finish. Turn on reduced motion in your device settings to skip animations.
 
 ## Rejoin a game
 
@@ -176,4 +181,4 @@ Bonsai’s code is licensed under the [MIT License](LICENSE).
 
 The browser includes [uqr](https://github.com/unjs/uqr) 0.1.2 under the MIT license. See [the bundled license](public/uqr.js).
 
-See [Sound credits](sounds/README.md) for the original recordings, creators, licenses and edits used in Bonsai.
+The home dance recording by [AudioCoffee](https://www.audiocoffee.net/) is licensed separately for [noncommercial use with attribution](https://creativecommons.org/licenses/by-nc/4.0/). See [Sound credits](sounds/README.md) for the original recordings, creators, licenses and edits used in Bonsai.

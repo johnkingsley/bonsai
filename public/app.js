@@ -4,9 +4,13 @@
 // The server supplies legal moves. This file previews them and sends the choice back.
 // =================================================================================
 
-import { captureClips, prepareSounds, setupSounds, soundMove } from './sounds.js'
+import { animals, avatar, animateAvatars, react, scheduleDance } from './avatars.js'
+import { danceDuration, replaySteps, travelMs } from './timing.js'
+import {
+  homeDance, captureClips, prepareSounds, setupSounds, soundMove, soundCapture, waitForSounds,
+} from './sounds.js'
 import { fireworks } from './fireworks.js'
-import { setupVoice } from './voice.js'
+import { setupVoice, voiceLevel } from './voice.js'
 
 // =================================================================================
 // Find the first page element matching a CSS selector.
@@ -148,8 +152,10 @@ async function api(op, data = {}, signal) {
 
 // =================================================================================
 // Render navigation and the list of games this player can resume.
+//
+// @param watching - True for a joined viewer. Defaults to false on initial load.
 // =================================================================================
-function welcome() {
+function welcome(watching = false) {
   if (guestKey) {
     $('.brand').removeAttribute('href')
     $('#nav').innerHTML = button('rules', 'How to play', 'book', 'plain')
@@ -158,10 +164,9 @@ function welcome() {
   $('#nav').innerHTML =
     (home.user?.role === 'admin' ? '<a class="admin-link" href="/admin">Admin</a>' : '') +
     button('rules', 'How to play', 'book', 'plain') +
-    '<i></i>' +
     (home.user
-      ? button('logout', 'Sign out', '', 'outline')
-      : button('login', 'Sign in', '', 'plain') + button('register', 'Use invitation'))
+      ? '<i></i>' + button('logout', 'Sign out', '', 'outline')
+      : watching ? '' : '<i></i>' + button('login', 'Sign in', '', 'plain') + button('register', 'Use invitation'))
   if (code) {
     for (const item of document.querySelectorAll('#nav .admin-link, #nav button')) {
       const action = item.dataset.do
@@ -400,6 +405,7 @@ function editDetails() {
 // =================================================================================
 function rules() {
   const licenses = {
+    'CC BY-NC 4.0': 'licenses/by-nc/4.0',
     CC0: 'publicdomain/zero/1.0',
     'CC BY 3.0': 'licenses/by/3.0',
     'CC BY 4.0': 'licenses/by/4.0',
@@ -407,8 +413,8 @@ function rules() {
   const credits = [
     { id: 339369, label: 'Gate closing', title: 'big-gate-close.wav', by: 'newagesoup', license: 'CC BY 4.0' },
     { id: 804776, label: 'Home bell', title: 'BELLHand-Samsung Galaxy Smartphone, CU_Desk, Winning Signal_Nicholas Judy_TDC', by: 'designerschoice', license: 'CC BY 4.0' },
-    { id: 668436, label: 'Victory', title: 'win.mp3', by: 'David819', license: 'CC0' },
     { id: 332148, label: 'Fireworks', title: 'fireworks_city-periphery_2016.wav', by: 'matucha', license: 'CC BY 4.0' },
+    { id: 743442, label: 'Home dance', title: 'Happy Song (loop ver.1)', by: 'AudioCoffee', license: 'CC BY-NC 4.0' },
     ...captureClips,
   ]
   show(
@@ -460,6 +466,8 @@ function rules() {
             Recordings from <a href="https://freesound.org/" target="_blank" rel="noopener">Freesound.org</a>
             were converted to 16 kHz mono. Some clips were trimmed, faded or adjusted for volume.
           </p>
+          <p>Home dance music by <a href="https://www.audiocoffee.net/" target="_blank" rel="noopener">AudioCoffee</a>.
+            First five seconds, faded and lowered in volume. Noncommercial use only.</p>
           <ul>
             ${credits.map(
 
@@ -757,6 +765,8 @@ function board(p, preview, last = room.game.history[0]) {
     // Use the seat's display name even when the board rotates. Long names
     // share two lines above the pawns so they stay clear of the track.
     const name = room.players[j]
+    const x = nestX < 230 ? 6 : 400
+    svg += avatar(room.avatars[j], esc(name), `x="${x}" y="${nestY-32}" width="54" height="66"`)
     const letters = Array.from(name)
     const size = Math.min(13, 112 / Math.min(letters.length, 12))
     if (letters.length <= 12) {
@@ -803,11 +813,9 @@ function board(p, preview, last = room.game.history[0]) {
 // @param from - Starting position code.
 // @param to - Destination position code.
 // @param duration - Travel time in milliseconds.
-// @param { swap = false, delay = 0 } - Optional animation settings. Set swap to
-//   true for a curved exchange and delay to the wait in milliseconds. Defaults are
-//   false and zero.
+// @param swap - Use an arc for an exchange, defaulting to false.
 // =================================================================================
-function flight(svg, id, from, to, duration, { swap = false, delay = 0 } = {}) {
+function flight(svg, id, from, to, duration, swap = false) {
   const piece = svg.querySelector(`[data-pawn="${id}"]`)
   svg.append(piece)
   const [x, y] = pawnPoint(id, from)
@@ -837,7 +845,7 @@ function flight(svg, id, from, to, duration, { swap = false, delay = 0 } = {}) {
     }
   )
   piece.setAttribute('transform', `translate(${endX} ${endY})`)
-  return piece.animate(frames, { duration, delay, fill: 'backwards' }).finished
+  return piece.animate(frames, { duration, fill: 'backwards' }).finished
 }
 
 // =================================================================================
@@ -849,6 +857,12 @@ function flight(svg, id, from, to, duration, { swap = false, delay = 0 } = {}) {
 // @param pawns - Copy of the previous board, updated in place after each hop.
 // =================================================================================
 async function replayMoves(view, plays, pawns) {
+
+  // Leaving the live replay cancels the remaining flights and their sounds.
+  function interrupted() {
+    return document.hidden || room !== view || reducedMotion.matches
+  }
+
   try {
     for (const play of plays) {
       table({ play, pawns })
@@ -857,41 +871,62 @@ async function replayMoves(view, plays, pawns) {
       if (play.i === view.me && svg.clientHeight <= innerHeight) {
         svg.scrollIntoView({ block: 'nearest' })
       }
-      for (const [index, hop] of play.motion.entries()) {
-        if (document.hidden || room !== view || reducedMotion.matches) return
+      // A poll can include earlier cards as well as the card that won the game.
+      const winning = view.game.winner != null && play === view.game.history[0]
+      for (const { index, hop, continuing, celebrate } of replaySteps(play.motion, winning)) {
+        if (interrupted()) return
         const { id, to, hit, swap, duration } = hop
         const from = pawns[id]
-        const counted = swap == null && to >= 0
-        // Land early enough to hear the number while the pawn is stationary.
-        // Keep the full hop interval, including the longer capture animation.
-        const travel = counted ? 160 : duration
-        const gate = (from === -1 || to === -1) && svg.querySelector(`[data-gate="${id >> 2}"]`)
-        if (from === -1) gate.setAttribute('visibility', 'hidden')
-        const landing = flight(svg, id, from, to, travel, { swap: swap != null })
-        const flights = []
         pawns[id] = to
         if (swap != null) {
-          soundMove(hop, index, pawns)
-          flights.push(flight(svg, swap, to, from, duration, { swap: true }))
+          // A swap is one simultaneous movement of two pawns.
           pawns[swap] = from
+          soundMove(hop, index)
+          await Promise.all([
+            flight(svg, id, from, to, duration, true),
+            flight(svg, swap, to, from, duration, true),
+            waitForSounds(),
+          ])
+          continue
         }
-        if (hit != null) {
-          flights.push(flight(svg, hit, to, -2, duration - travel, { delay: travel }))
-          pawns[hit] = -2
-        } else if (counted) {
-          flights.push(new Promise(
 
-            // Hold the full hop interval even if the pawn has already landed.
-            (resolve) => setTimeout(resolve, duration)
-          ))
+        const counted = to >= 0
+        const gate = (from === -1 || to === -1) && svg.querySelector(`[data-gate="${id >> 2}"]`)
+        if (from === -1) gate.setAttribute('visibility', 'hidden')
+        const interval = counted && hit == null ? new Promise(
+
+          // Keep the original minimum cadence even when counting is muted.
+          (resolve) => setTimeout(resolve, duration)
+        ) : null
+        await flight(svg, id, from, to, counted ? travelMs : duration)
+        if (interrupted()) return
+        if (from === -2 && to === -1) gate.setAttribute('visibility', 'visible')
+        if (hit != null) react(view.players[hit >> 2], 'sad')
+        if (counted || from === -2) soundMove(hop, index)
+        await Promise.all([interval, waitForSounds(continuing)])
+
+        if (hit != null) {
+          if (interrupted()) return
+          await flight(svg, hit, to, -2, duration - travelMs)
+          pawns[hit] = -2
+          if (interrupted()) return
+          soundCapture()
+          await waitForSounds()
         }
-        await landing
-        const leavingNest = from === -2 && to === -1
-        if (leavingNest) gate.setAttribute('visibility', 'visible')
-        if ((counted || leavingNest) && room === view && !reducedMotion.matches) soundMove(hop, index, pawns)
-        await Promise.all(flights)
+        if (celebrate) {
+          if (interrupted()) return
+          const start = homeDance()
+          scheduleDance(view.players[id >> 2], start)
+          // A silent dance still gets its full five seconds before a split continues.
+          const finished = new Promise(
+
+            // Use the same clock as the avatar, even when music is muted.
+            (resolve) => setTimeout(resolve, start + danceDuration * 1000 - performance.now())
+          )
+          await Promise.all([finished, waitForSounds()])
+        }
       }
-      if (room !== view) return
+      if (interrupted()) return
     }
   } finally {
     if (room === view) {
@@ -910,7 +945,9 @@ async function replayMoves(view, plays, pawns) {
             color: color(seat),
           })
         )
-        fireworks($('.board-stage'), nests, reducedMotion)
+        const results = new Map()
+        for (const [seat, name] of view.players.entries()) results.set(name, winners.includes(seat))
+        fireworks($('.board-stage'), nests, reducedMotion, results)
       }
     }
   }
@@ -1056,8 +1093,10 @@ function seatPicker(r, seat) {
   ).join('')
   return `
     <label>
-      <span style="color:${color(seat)}">● ${names[side(seat)]}</span>
-      ${r.n === 4 ? ' · Team ' + (seat % 2 + 1) : ''}
+      <span class="seat-heading">
+        <span class="seat-portrait">${avatar(r.avatars[seat], esc(r.players[seat]))}</span>
+        <span><span style="color:${color(seat)}">● ${names[side(seat)]}</span>${r.n === 4 ? ' · Team ' + (seat % 2 + 1) : ''}</span>
+      </span>
       <select data-seat="${seat}">
         ${option('open', 'Open seat')}
         ${option('bot', r.bots[seat] ? r.players[seat] : 'Bot')}
@@ -1121,6 +1160,13 @@ function lobby() {
   const joined = r.joined
   const viewers = r.viewers ?? []
   const open = r.n - r.count
+  const missing = []
+  if (joined) {
+    for (const [i, name] of r.players.entries()) {
+      if (name && r.avatars[i] == null) missing.push(esc(name))
+    }
+  }
+  const mine = joined && (r.me >= 0 ? r.avatars[r.me] : r.viewerAvatars[r.viewer])
   const oldName = $('form[data-op="join"] input')
   const typing = oldName && oldName === document.activeElement
   main.innerHTML = /* HTML */ `
@@ -1134,6 +1180,7 @@ function lobby() {
         ${r.host ? button('details', 'Edit details', '', 'plain') : ''}
       </div>
       <p>${when(r.time)} · ${r.status === 'Waiting' ? r.count + ' of ' + r.n + ' seats filled' : r.status}</p>
+      ${joined ? button('pickAvatar', mine == null ? 'Choose your avatar' : 'Change avatar', '', 'outline') : ''}
       ${!home.user && r.viewer >= 0
         ? '<p class="guest-waiting"><strong>You’re in!</strong> The host can now give you a seat. You can chat while you wait.</p>'
         : ''}
@@ -1160,24 +1207,26 @@ function lobby() {
         // Show the current seating to participants without editing controls.
         (name, i) => `
         <div class="row">
+          ${joined ? `<span class="seat-portrait">${avatar(r.avatars[i], esc(name))}</span>` : ''}
           <strong style="color:${color(i)}">● ${esc(name || 'Open seat')}${i === r.me ? ' (you)' : ''}</strong>
           ${r.n === 4 ? 'Team ' + (i % 2 + 1) : names[side(i)]}
         </div>`
       ).join('')}
       ${joined ? `
+        ${missing.length ? '<p class="avatar-wait">Waiting for avatar choices from ' + missing.join(', ') + '.</p>' : ''}
         <div class="viewer-list">
           <strong>Viewers (${viewers.length})</strong>
           ${viewers.map(
 
             // Mark the local viewer and escape names before inserting them into the lobby.
-            (name, i) => esc(name) + (i === r.viewer ? ' (you)' : '')
+            (name, i) => avatar(r.viewerAvatars[i] ?? 0, esc(name)) + esc(name) + (i === r.viewer ? ' (you)' : '')
           ).join(', ') ||
             'New guests join here until the host gives them a seat.'}
         </div>
         ${r.host ? `
-          <button class="lock-game" data-do="start" ${open ? 'disabled' : ''}>${icon('play')}Lock and start</button>
+          <button class="lock-game" data-do="start" ${open || missing.length ? 'disabled' : ''}>${icon('play')}Lock and start</button>
           <small>${open ? 'Fill ' + open + ' open seat' + (open === 1 ? '' : 's') + ' to start.' :
-            'Locks the seats and deals the cards immediately.'}</small>` :
+            missing.length ? 'Each seated player must choose an avatar.' : 'Locks the seats and deals the cards immediately.'}</small>` :
           '<p>Waiting for the host to lock and start the game…</p>'}
         ${recoveryControl()}
       ` : `
@@ -1262,14 +1311,30 @@ function paths() {
     )
 }
 
+// Player portraits use board coordinates. Apply the same scale to the viewer
+// list when the board changes size or moves above the controls on phones.
+const viewerSize = new ResizeObserver(
+
+  // Read the board's SVG scale after layout, including the space used by its border.
+  ([{ target }]) => {
+    const scale = target.querySelector('.board').getScreenCTM()?.a
+    if (scale) target.closest('.table').style.setProperty('--board-unit', scale + 'px')
+  }
+)
+
 // =================================================================================
-// Format the active viewer count and names, including the empty audience case.
+// Show the active audience without exposing room identities in the markup.
 //
-// @param viewers - Display names of active spectators, including any local viewer
-//   marker.
+// @param viewers - Public spectator records from the latest room poll.
 // =================================================================================
 function viewerSummary(viewers) {
-  return viewers.length ? 'Watching (' + viewers.length + ') · ' + viewers.join(', ') : 'No viewers yet'
+  if (!viewers.length) return 'No viewers yet'
+  let html = 'Watching (' + viewers.length + ')'
+  for (const person of viewers) {
+    const name = esc(person.name)
+    html += `<div>${avatar(person.avatar, name)}${name}${person.self ? ' (you)' : ''}</div>`
+  }
+  return html
 }
 
 // =================================================================================
@@ -1429,11 +1494,18 @@ function table(replay) {
           )
           .join('') || '<small>No cards played yet</small>'}
         ${r.host && !won ? button('invite', 'Invite viewers', 'people', 'plain guest-help') : ''}
-        ${r.activeViewers ? `<small class="watching">${esc(viewerSummary(r.activeViewers))}</small>` : ''}
+        ${r.activeViewers ? `<div class="watching">${viewerSummary(r.activeViewers)}</div>` : ''}
+        ${me < 0 && !won ? `<div class="viewer-actions">
+          ${button('react-dance', 'Dance')}
+          ${button('react-sad', 'Sad face')}
+        </div>` : ''}
         ${recoveryControl()}
       </div>
     </div>
   `
+
+  viewerSize.disconnect()
+  viewerSize.observe($('.board-stage'))
 
   // Preview an optional next step after the choices already pinned.
   // Only redraw the board so the move buttons keep their focus and position.
@@ -1520,6 +1592,7 @@ chat.addEventListener('submit',
 )
 
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
+animateAvatars(voiceLevel, reducedMotion)
 let playback = null
 
 // =================================================================================
@@ -1530,19 +1603,33 @@ let playback = null
 // =================================================================================
 function update(r) {
   if (!r.same) {
+    // Guests can move between the audience and a seat while the lobby is open.
+    if (code && !home.user && !guestKey && (room?.me !== r.me || room?.joined !== r.joined)) {
+      welcome(r.joined && r.me < 0)
+    }
     // A confirmation applies only to the hand that opened it.
     if (modal.open && $('[data-do=confirmDiscardAll]')) modal.close()
+    // A viewer may still have the lobby picker open when the host starts play.
+    if (r.game && modal.open && $('.avatar-grid')) modal.close()
     if (!r.game) document.title = 'Bonsai · Online card game'
     chat.hidden = !r.joined
     if (chat.hidden) messages.replaceChildren()
   }
   displayChat(r.chat)
+  for (const person of r.activeViewers ?? []) {
+    if (person.reaction) react(person.name, person.reaction, performance.now() + person.remaining - 5000)
+  }
   if (r.same) {
     if (r.activeViewers) {
+      const previous = room.activeViewers
       room.activeViewers = r.activeViewers
       const list = $('.watching')
-      const summary = viewerSummary(r.activeViewers)
-      if (list && list.textContent !== summary) list.textContent = summary
+      const changed = previous?.length !== r.activeViewers.length || r.activeViewers.some(
+
+        // Reactions animate existing portraits without rebuilding the list.
+        (p, i) => p.name !== previous[i].name || p.avatar !== previous[i].avatar
+      )
+      if (list && changed) list.innerHTML = viewerSummary(r.activeViewers)
     }
     return
   }
@@ -1569,7 +1656,7 @@ function update(r) {
   prefix = []
   // Skip initial loads and gaps longer than the retained history. Always
   // start from the last confirmed positions, never the local card preview.
-  if (previous && r.game && !reducedMotion.matches && !document.hidden && Element.prototype.animate) {
+  if (previous && r.game && !document.hidden) {
     const count = r.game.playCount - (previous.playCount ?? 0)
     if (count > 0 && count <= r.game.history.length) {
       const plays = r.game.history.slice(0, count).reverse().filter(
@@ -1577,7 +1664,16 @@ function update(r) {
         // Replay only plays with visible motion, skipping discards.
         (play) => play.motion?.length
       )
-      if (plays.length) {
+      if (reducedMotion.matches || !Element.prototype.animate) {
+        // Keep the static sad face and home sparkles without animating the pawns.
+        for (const play of plays) {
+          const winning = r.game.winner != null && play === r.game.history[0]
+          for (const { hop, celebrate } of replaySteps(play.motion, winning)) {
+            if (hop.hit != null) react(r.players[hop.hit >> 2], 'sad')
+            if (celebrate) scheduleDance(r.players[hop.id >> 2], performance.now())
+          }
+        }
+      } else if (plays.length) {
         playback = {}
         replayMoves(r, plays, previous.pawns.slice())
         return
@@ -1804,6 +1900,22 @@ document.addEventListener('click',
             update(await api('recover', { seat: +recovery[1], key: recovery[2] }))
             history.replaceState(null, '', url(room.code))
             modal.close()
+            break
+          case 'pickAvatar': {
+            let html = '<div class="avatar-grid">'
+            for (const [index, [name,,,wash,species]] of animals.entries()) {
+              html += `<button data-do="avatar-${index}" style="background:${wash}">
+                ${avatar(index)}<strong>${name}</strong><small>${species}</small></button>`
+            }
+            show('Choose your avatar', html + '</div>')
+            break
+          }
+          case 'avatar':
+            update(await api('avatar', { avatar: Number(v) }))
+            modal.close()
+            break
+          case 'react':
+            update(await api('react', { kind: v }))
             break
           case 'start':
             prepareSounds()

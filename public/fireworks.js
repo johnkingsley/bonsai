@@ -3,6 +3,7 @@
 // game's sound effects.
 // =================================================================================
 
+import { setFireworksTime } from './avatars.js'
 import { fireworksDuration, startFireworks } from './sounds.js'
 
 // Impact times in matucha's recording, relative to the excerpt start.
@@ -95,8 +96,9 @@ function drawShell(ctx, { x, y, time, sparks }, now) {
 // @param nests - Winning nests, each with a center point and player color.
 // @param reducedMotion - Live media query indicating whether the viewer prefers
 //   reduced motion.
+// @param results - Map of seated names to whether each player won.
 // =================================================================================
-export function fireworks(stage, nests, reducedMotion) {
+export function fireworks(stage, nests, reducedMotion, results) {
   const canvas = document.createElement('canvas')
   canvas.setAttribute('aria-hidden', 'true')
   canvas.width = canvas.height = 920
@@ -132,9 +134,11 @@ export function fireworks(stage, nests, reducedMotion) {
   function frame() {
     const now = elapsed()
     if (now >= fireworksDuration || !canvas.isConnected || document.hidden || reducedMotion.matches) {
+      setFireworksTime(null)
       canvas.remove()
       return
     }
+    setFireworksTime(now, results)
     ctx.clearRect(0, 0, 460, 460)
     ctx.globalAlpha = Math.min(1, now * 4, (fireworksDuration - now) * 3)
     for (const shade of shadows) {

@@ -45,6 +45,39 @@ const leave = document.querySelector('#leave-audio')
 let current
 
 // =================================================================================
+// Read a room member's speech level without sending samples to the game server.
+//
+// @param name - Unique room display name shown beside an avatar.
+// =================================================================================
+export function voiceLevel(name) {
+  return current?.level(name) ?? 0
+}
+
+// =================================================================================
+// Tap an existing call source without routing the local mic to the speakers.
+//
+// @param context - Active voice AudioContext.
+// @param source - Media stream source for one incoming or outgoing track.
+// =================================================================================
+function meter(context, source) {
+  const analyser = context.createAnalyser()
+  analyser.fftSize = 1024
+  const samples = new Float32Array(analyser.fftSize)
+  source.connect(analyser)
+  let volume = 0
+
+  // Smooth the signal and discard quiet background noise.
+  return () => {
+    analyser.getFloatTimeDomainData(samples)
+    let sum = 0
+    for (const value of samples) sum += value * value
+    const target = Math.min(1, Math.max(0, Math.sqrt(sum / samples.length) - .009) * 12)
+    volume += (target - volume) * (target > volume ? .48 : .24)
+    return volume
+  }
+}
+
+// =================================================================================
 // Update voice controls as room membership changes and offer audio only in
 // browsers with the required features.
 //
@@ -107,8 +140,18 @@ function start(room, api, toast) {
     // Supply the current microphone track even if the user switched it mid-call.
     () => track
   )
+  let micSource, micLevel
   current = {
     stop,
+
+    // Resolve names against the current room so seat swaps keep the correct voice.
+    level(name) {
+      if (name === room.selfName) return micLevel?.() ?? 0
+      for (const peer of peers.values()) {
+        if (peer.name === name && peer.mic) return peer.level?.() ?? 0
+      }
+      return 0
+    },
 
     // Keep the call's room reference current across game updates.
     update(next) { room = next }
@@ -197,6 +240,9 @@ function start(room, api, toast) {
   function setTrack(next) {
     track?.stop()
     track = next
+    micSource?.disconnect()
+    micSource = next && context.createMediaStreamSource(new MediaStream([next]))
+    micLevel = micSource && meter(context, micSource)
     render()
     for (const peer of peers.values()) {
       if (peer.sender) peer.sender.replaceTrack(track || null).catch(
@@ -301,8 +347,10 @@ function start(room, api, toast) {
       peer.player.muted = true
       peer.player.srcObject = stream
       peer.player.autoplay = true
+      peer.source?.disconnect()
       peer.source = context.createMediaStreamSource(stream)
       peer.source.connect(output)
+      peer.level = meter(context, peer.source)
     }
     if (offer) await pc.setRemoteDescription({ type: 'offer', sdp: offer.sdp })
     const audio = offer ? pc.getTransceivers()[0] : pc.addTransceiver('audio')
