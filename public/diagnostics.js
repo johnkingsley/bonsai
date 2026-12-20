@@ -156,7 +156,7 @@ function sample(row, context, track) {
 // Watch the voice controls and page visibility. Return a cleanup function for the
 // caller to run when leaving audio.
 //
-// @param listeners - Participant list element containing the diagnostics panel.
+// @param listeners - Audio settings dropdown containing the diagnostics panel.
 // @param context - Active call's AudioContext.
 // @param output - Gain node controlling local speaker volume.
 // @param peers - Live map of connection IDs to peer records.

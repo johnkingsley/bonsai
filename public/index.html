@@ -8,34 +8,43 @@
 </head>
 <body><header><nav><a class="brand" href="/" aria-label="Bonsai"><img src="/logo.svg" alt=""><span>Bonsai</span></a>
 <section id="voice" aria-label="Table audio" hidden>
-  <button id="counting" aria-label="Spoken counting" hidden>123</button>
-  <button id="game-sound" aria-label="Game sounds" hidden>
-    <svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
-      <path d="M9 18V5l11-2v13M9 9l11-2"/>
-      <ellipse cx="6" cy="18" rx="3" ry="2.5"/><ellipse cx="17" cy="16" rx="3" ry="2.5"/>
+  <button id="join-audio" title="Join with microphone muted">
+    <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 16v-4a9 9 0 0 1 18 0v4M3 14h4v7H5a2 2 0 0 1-2-2zM21 14h-4v7h2a2 2 0 0 0 2-2z"/></svg>
+    Join voice chat
+  </button>
+  <button id="mic" hidden>
+    <svg aria-hidden="true" viewBox="0 0 24 24">
+      <path d="M9 5a3 3 0 016 0v6a3 3 0 01-6 0zM5 10v1a7 7 0 0014 0v-1M12 18v4M9 22h6"/>
       <path class="slash" d="M3 3L21 21"/>
     </svg>
+    <span id="mic-label">Mic muted</span>
   </button>
-  <button id="join-audio" aria-label="Join audio" title="Join audio with microphone muted">
-    <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 16v-4a9 9 0 0 1 18 0v4M3 14h4v7H5a2 2 0 0 1-2-2zM21 14h-4v7h2a2 2 0 0 0 2-2z"/></svg>
-  </button>
-  <button id="mic" aria-label="Microphone" hidden></button>
-  <button id="sound" aria-label="Voice chat playback" hidden></button>
-  <details id="listeners" hidden>
-    <summary aria-label="Audio participants" title="Audio participants">
-      <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><circle cx="9" cy="7" r="3.5"/><path d="M2 20v-1a7 6 0 0 1 14 0v1M16 4a3.5 3.5 0 0 1 0 7m2 3q4 1 4 6"/></svg>
-    </summary>
+  <details id="audio-settings">
+    <summary>Audio</summary>
     <div id="voice-panel">
-      <div id="voice-status" role="status"></div>
-      <details id="voice-diagnostics">
-        <summary>Audio diagnostics</summary>
-        <div id="voice-readings"></div>
-      </details>
+      <div class="row">
+        <strong>Audio settings</strong>
+        <button id="close-audio" aria-label="Close audio settings">×</button>
+      </div>
+      <h3>Game sounds</h3>
+      <button id="game-sound" role="switch" aria-checked="false" hidden>Game sound effects</button>
+      <button id="counting" role="switch" aria-checked="false" hidden>Counting</button>
+      <div id="voice-chat" hidden>
+        <h3>Voice chat</h3>
+        <button id="mic-switch" role="switch" aria-checked="false">Microphone</button>
+        <button id="sound" role="switch" aria-checked="true">Hear other players</button>
+        <details id="participants">
+          <summary>Participants <span id="participant-count"></span></summary>
+          <div id="voice-status" role="status"></div>
+        </details>
+        <button id="leave-audio">Leave voice chat</button>
+        <details id="voice-diagnostics">
+          <summary>Audio diagnostics</summary>
+          <div id="voice-readings"></div>
+        </details>
+      </div>
     </div>
   </details>
-  <button id="leave-audio" aria-label="Leave audio" title="Leave audio" hidden>
-    <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M2 13q10-9 20 0v4l-5 1-1-5q-4-1.5-8 0l-1 5-5-1z"/></svg>
-  </button>
 </section>
 <div id="nav"></div></nav></header>
 <form id="chat" hidden>

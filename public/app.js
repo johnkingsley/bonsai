@@ -1499,7 +1499,7 @@ function update(r) {
     return
   }
   setupVoice(r, api, toast)
-  if (r.game) setupSounds()
+  if (r.joined || r.game) setupSounds()
   // Keep polling chat and the room while a play runs. Only the latest view
   // is needed because its history contains the intervening moves.
   if (playback && r.game) {

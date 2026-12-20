@@ -15,10 +15,13 @@ export const fireworksDuration = 6
 const button = document.querySelector('#game-sound')
 const counting = document.querySelector('#counting')
 const active = new Set()
-let context, counts, effects, muted = false, countMuted = false
+let context, counts, effects, effectsMuted = false, countMuted = false
 try {
-  muted = localStorage.getItem('bonsai.gameMuted') === 'true'
-  countMuted = localStorage.getItem('bonsai.countMuted') === 'true'
+  // Keep both channels silent for players who used the old master mute.
+  const legacyMute = localStorage.getItem('bonsai.gameMuted') === 'true'
+  effectsMuted = (localStorage.getItem('bonsai.effectsMuted') ?? String(legacyMute)) === 'true'
+  countMuted = (localStorage.getItem('bonsai.countingMuted') ??
+    String(legacyMute || localStorage.getItem('bonsai.countMuted') === 'true')) === 'true'
 } catch {
   // Storage can be disabled in private browsing.
 }
@@ -56,18 +59,15 @@ function remember(key, value) {
 // =================================================================================
 function render() {
   if (button.disabled) return
-  button.setAttribute('aria-pressed', String(!muted))
-  button.title = muted ? 'Unmute game sounds' : 'Mute game sounds'
-  counting.disabled = muted
-  counting.setAttribute('aria-pressed', String(!muted && !countMuted))
-  counting.title = muted ? 'Game sounds muted' : countMuted ? 'Turn counting on' : 'Turn counting off'
+  button.setAttribute('aria-checked', String(!effectsMuted))
+  counting.setAttribute('aria-checked', String(!countMuted))
 }
 
 // =================================================================================
 // Try to resume suspended playback when game sound is enabled.
 // =================================================================================
 function unlock() {
-  if (!muted && context && context.state !== 'running') context.resume().catch(
+  if ((!effectsMuted || !countMuted) && context && context.state !== 'running') context.resume().catch(
 
     // Leave playback suspended so a later user gesture can try again.
     () => {}
@@ -79,7 +79,7 @@ function unlock() {
 // Fetch and decode in parallel with the request for the table.
 // =================================================================================
 export async function prepareSounds() {
-  if (muted) return
+  if (effectsMuted && countMuted) return
   if (context) return unlock()
   try {
     context = new AudioContext()
@@ -98,7 +98,7 @@ export async function prepareSounds() {
     for (const control of [button, counting]) {
       control.disabled = true
       control.title = 'Game sounds unavailable'
-      control.setAttribute('aria-pressed', 'false')
+      control.setAttribute('aria-checked', 'false')
     }
   }
 }
@@ -124,21 +124,22 @@ export function setupSounds() {
     }
   )
 
-  // Toggle all game sounds and persist the new setting.
+  // Toggle sound effects and persist the new setting.
   button.onclick = () => {
-    muted = !muted
-    if (muted) silence()
+    effectsMuted = !effectsMuted
+    if (effectsMuted) silence(effects)
     else prepareSounds()
     render()
-    remember('bonsai.gameMuted', muted)
+    remember('bonsai.effectsMuted', effectsMuted)
   }
 
   // Toggle spoken counts independently and stop any count still playing.
   counting.onclick = () => {
     countMuted = !countMuted
     if (countMuted) silence(counts)
+    else prepareSounds()
     render()
-    remember('bonsai.countMuted', countMuted)
+    remember('bonsai.countingMuted', countMuted)
   }
 }
 
@@ -171,11 +172,15 @@ function play(buffer, offset, duration, delay = 0) {
 // @param pawns - Board after landing, needed when a pawn enters home.
 // =================================================================================
 export function soundMove(hop, index, pawns) {
-  if (muted || !effects || context.state !== 'running' || document.hidden) return
-  if (hop.swap != null) return play(effects, 0, chimeDuration)
-  if (hop.to === -1) return play(effects, gateStart, bellStart - gateStart)
-  if (hop.to < 0) return
+  if (!effects || context.state !== 'running' || document.hidden) return
+  if (hop.swap != null || hop.to < 0) {
+    if (effectsMuted) return
+    if (hop.swap != null) return play(effects, 0, chimeDuration)
+    if (hop.to === -1) play(effects, gateStart, bellStart - gateStart)
+    return
+  }
   if (!countMuted) play(counts, index * countDuration, countDuration)
+  if (effectsMuted) return
   // Every color enters home on 68. Later hops in that lane use 69–71.
   if (hop.to === 68) {
     // A split seven can switch to a partner, so check the moving pawn's color.
@@ -196,7 +201,7 @@ export function soundMove(hop, index, pawns) {
 // game sounds still allows players to see the celebration.
 // =================================================================================
 export function startFireworks() {
-  if (muted || !effects || context.state !== 'running') {
+  if (effectsMuted || !effects || context.state !== 'running') {
     const start = performance.now()
 
     // Measure elapsed seconds with the browser clock during silent playback.

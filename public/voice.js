@@ -7,19 +7,34 @@ import { failureReason, hasRelay, iceConfig, nextMode, receive, retryDelay } fro
 import { monitorVoice } from './diagnostics.js'
 
 const bar = document.querySelector('#voice')
-const listeners = document.querySelector('#listeners')
+const settings = document.querySelector('#audio-settings')
+const chat = document.querySelector('#voice-chat')
+const participants = document.querySelector('#participants')
+const participantCount = document.querySelector('#participant-count')
+const micSwitch = document.querySelector('#mic-switch')
+const micLabel = document.querySelector('#mic-label')
+
+// =================================================================================
+// Close the audio panel and return keyboard focus to its header control.
+// =================================================================================
+function dismissAudio() {
+  settings.open = false
+  settings.querySelector('summary').focus()
+}
+
+document.querySelector('#close-audio').onclick = dismissAudio
 document.addEventListener('click',
 
-  // Close the participant list on clicks outside the audio bar.
+  // Leave focus on the clicked control when dismissing the panel from outside.
   (event) => {
-    if (!event.composedPath().includes(bar)) listeners.open = false
+    if (!event.composedPath().includes(settings)) settings.open = false
   }
 )
 document.addEventListener('keydown',
 
-  // Dismiss the participant list with Escape.
+  // Dismiss the settings panel without leaving voice chat.
   (event) => {
-    if (event.key === 'Escape') listeners.open = false
+    if (settings.open && event.key === 'Escape') dismissAudio()
   }
 )
 const status = document.querySelector('#voice-status')
@@ -28,22 +43,6 @@ const mic = document.querySelector('#mic')
 const sound = document.querySelector('#sound')
 const leave = document.querySelector('#leave-audio')
 let current
-
-// =================================================================================
-// Keep a mute button's icon, tooltip and pressed state in sync.
-//
-// @param button - Button whose pressed state, title and icon are updated.
-// @param on - Whether this audio control is currently on.
-// @param label - Name of the audio control used in the tooltip.
-// @param path - SVG path data for the control's icon.
-// =================================================================================
-function toggle(button, on, label, path) {
-  if (button.getAttribute('aria-pressed') === String(on)) return
-  button.setAttribute('aria-pressed', on)
-  button.title = (on ? 'Mute ' : 'Unmute ') + label.toLowerCase()
-  button.innerHTML = `<svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
-    <path d="${path}"/>${on ? '' : '<path d="M3 3L21 21"/>'}</svg>`
-}
 
 // =================================================================================
 // Update voice controls as room membership changes and offer audio only in
@@ -66,8 +65,8 @@ export function setupVoice(room, api, toast) {
   }
   bar.hidden = false
   join.hidden = false
-  listeners.open = false
-  listeners.hidden = mic.hidden = sound.hidden = leave.hidden = true
+  participants.open = false
+  chat.hidden = mic.hidden = true
   if (!window.RTCPeerConnection || !window.AudioContext || !window.AbortSignal?.timeout) {
     join.disabled = true
     join.title = 'Voice chat unavailable in this browser'
@@ -103,7 +102,7 @@ function start(room, api, toast) {
 
   // Use the participant's current display name in status and diagnostics.
   const nameOf = peer => peer.name
-  const stopMonitor = monitorVoice(listeners, context, output, peers, nameOf,
+  const stopMonitor = monitorVoice(settings, context, output, peers, nameOf,
 
     // Supply the current microphone track even if the user switched it mid-call.
     () => track
@@ -115,30 +114,40 @@ function start(room, api, toast) {
     update(next) { room = next }
   }
   join.hidden = true
-  listeners.hidden = mic.hidden = sound.hidden = leave.hidden = false
+  chat.hidden = mic.hidden = false
 
-  // End this tab's participation when the player leaves audio.
-  leave.onclick = () => stop()
+
+  // End this tab’s participation and return focus to the join button.
+  leave.onclick = () => {
+    stop()
+    settings.open = false
+    join.focus()
+  }
   window.addEventListener('pagehide', stop)
   context.resume().catch(
 
-    // Suggest a speaker tap when the browser blocks initial playback.
-    () => toast('Tap the speaker to hear voice chat.')
+    // Suggest restarting playback when the browser blocks initial playback.
+    () => toast('Open Audio and toggle “Hear other players” to resume playback.')
   )
 
   // Show who is connected, who is muted and whether the call is still joining.
   function render() {
     if (stopped) return
-    toggle(mic, !!track, 'Microphone', 'M9 5a3 3 0 016 0v6a3 3 0 01-6 0zM5 10v1a7 7 0 0014 0v-1M12 18v4M9 22h6')
-    toggle(sound, !!output.gain.value, 'Voice chat playback', 'M3 9h4l5-4v14l-5-4H3zM16 8q4 4 0 8M19 5q7 7 0 14')
-    const labels = []
+    const label = track ? 'Mic on' : 'Mic muted'
+    if (micLabel.textContent !== label) micLabel.textContent = label
+    mic.setAttribute('aria-pressed', String(!!track))
+    mic.title = track ? 'Mute microphone' : 'Unmute microphone'
+    micSwitch.setAttribute('aria-checked', String(!!track))
+    sound.setAttribute('aria-checked', String(!!output.gain.value))
+    participantCount.textContent = id ? '(' + (peers.size + 1) + ')' : ''
+    const labels = [track ? 'You' : 'You (muted)']
     for (const peer of peers.values()) {
       const state = peer.pc?.connectionState
       const name = nameOf(peer)
       labels.push(name + (state === 'connected' ? peer.mic ? '' : ' (muted)' :
         state === 'failed' || peer.retryAt || (!peer.pc && peer.previous) ? ' (retrying)' : ' (connecting)'))
     }
-    const message = !id ? 'Joining audio…' : labels.join(' · ') || 'Waiting for others to join audio'
+    const message = !id ? 'Joining audio…' : labels.join(' · ')
     if (status.textContent !== message) status.textContent = message
   }
 
@@ -199,10 +208,10 @@ function start(room, api, toast) {
   }
 
   // Release the live mic or request permission to start a new audio track.
-  mic.onclick = async () => {
+  mic.onclick = micSwitch.onclick = async () => {
     if (track) return setTrack(null)
     if (!navigator.mediaDevices?.getUserMedia) return toast('Microphone access requires HTTPS or localhost.')
-    mic.disabled = true
+    mic.disabled = micSwitch.disabled = true
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: { echoCancellation: true, noiseSuppression: true },
@@ -218,7 +227,7 @@ function start(room, api, toast) {
     } catch {
       if (!stopped) toast('Could not access your microphone. Check permissions and try again.')
     } finally {
-      if (!stopped) mic.disabled = false
+      if (!stopped) mic.disabled = micSwitch.disabled = false
     }
   }
 
@@ -383,7 +392,7 @@ function start(room, api, toast) {
         return
       }
       if (result.ended) {
-        toast('Audio session ended. Join audio again to reconnect.')
+        toast('Audio session ended. Join voice chat again to reconnect.')
         return stop()
       }
       lastSuccess = Date.now()
@@ -412,14 +421,14 @@ function start(room, api, toast) {
     } catch {
       if (stopped) return
       if (Date.now() - lastSuccess > 15000) {
-        toast('Lost audio connection. Join audio to retry.')
+        toast('Lost audio connection. Join voice chat to retry.')
         return stop()
       }
       status.textContent = 'Reconnecting audio…'
     }
     if (!stopped) timer = setTimeout(poll, pending.size ? 100 : 1200)
   }
-  mic.disabled = false
+  mic.disabled = micSwitch.disabled = false
   render()
   poll()
 }

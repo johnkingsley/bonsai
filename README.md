@@ -44,7 +44,7 @@ In the lobby or during play, type up to 160 characters below the header and pres
 
 ## Game sounds
 
-Use **123** in the header to turn spoken counting on or off while keeping the sound effects. The music-note button mutes all game audio independently of voice chat. Your browser remembers both settings.
+Open **Audio** in the header to switch **Game sound effects** and **Counting** on or off independently. Your browser remembers both settings. Neither affects voice chat.
 
 The game says each number when the pawn lands, counting up from one even on backward moves. Ordinary hops are 560 ms apart, with a little extra time for captures. Split sevens count through all seven hops. A gate closes when a pawn lands on its starting block after leaving the nest. A bell rings when a pawn enters its home lane. The fourth pawn plays a victory sound instead, even if its teammate is still playing. Fireworks burst for six seconds over the winner’s nest or both winning teammates’ nests in four-player games. Muting the game silences the fireworks while keeping the display. A rising chime signals a swap and a falling chime follows a captured pawn back to its nest.
 
@@ -52,9 +52,9 @@ Some browsers require a tap or keypress before sound can play. Hidden tabs and r
 
 ## Voice chat
 
-Players and viewers can select the headphones icon in the header to join audio with their microphone off. The microphone icon controls what others hear and releases the microphone when switched off. The speaker icon mutes or restores incoming voices. Select the people icon to see who’s connected or the red handset to leave audio without leaving the game. Joining from another tab takes over your audio session.
+Players and viewers can select **Join voice chat** in the header to join with their microphone muted. Select **Mic muted** to speak or **Mic on** to mute and release the microphone. Open **Audio** to control the microphone, toggle **Hear other players**, see **Participants** or **Leave voice chat** without leaving the game. Joining from another tab takes over your audio session.
 
-For one-way audio, join voice on both devices and open **People → Audio diagnostics** on each. Speak on one device and compare **Your microphone** with the meter under your name on the other device. The incoming meter measures audio before speaker mute. Levels below −60 dB are very quiet. Use the live meters to check for speech. Chrome can report zero incoming energy even during successful playback through Web Audio. If the incoming meter moves but you hear nothing, check the speaker toggle, audio engine state and device output.
+For one-way audio, join voice on both devices and open **Audio → Audio diagnostics** on each. Speak on one device and compare **Your microphone** with the meter under your name on the other device. The incoming meter measures audio before speaker mute. Levels below −60 dB are very quiet. Use the live meters to check for speech. Chrome can report zero incoming energy even during successful playback through Web Audio. If the incoming meter moves but you hear nothing, check **Hear other players**, audio engine state and device output.
 
 Packet counts, packet loss and incoming energy are cumulative for the current streams. “Lost at peer” comes from the other browser’s feedback. A dash means the browser has no reading available. “Direct” and “TURN relay” describe the selected connection. Diagnostics run locally only while the panel is visible.
 

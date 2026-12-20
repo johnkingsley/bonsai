@@ -108,8 +108,14 @@ test('a stalled offer releases its allocation and backs off through TCP and TLS'
     }
 
     setupVoice({ joined: true }, api, assert.fail)
+    assert.equal(control('#voice-chat').hidden, true)
     control('#join-audio').onclick()
+    assert.equal(control('#voice-chat').hidden, false)
+    assert.equal(control('#mic-label').textContent, 'Mic muted')
+    assert.equal(control('#mic-switch').onclick, control('#mic').onclick)
     await new Promise(setImmediate)
+    assert.equal(control('#participant-count').textContent, '(2)')
+    assert.equal(control('#voice-status').textContent, 'You (muted) · Guest (connecting)')
     assert.deepEqual(attempts[0].config.iceServers[0].urls, [urls[0]])
     attempts[0].onicecandidateerror({ errorCode: 486, url: urls[0] })
     await advance(20001)
@@ -127,6 +133,10 @@ test('a stalled offer releases its allocation and backs off through TCP and TLS'
     await advance(35000)
     assert.deepEqual(attempts[2].config.iceServers[0].urls, [urls[2]])
     assert.equal(attempts[2].config.iceTransportPolicy, 'relay')
+    // Simulate keyboard focus returning to the join button on departure.
+    control('#join-audio').focus = () => {}
     control('#leave-audio').onclick()
+    assert.equal(control('#voice-chat').hidden, true)
+    assert.equal(control('#join-audio').hidden, false)
   }
 )

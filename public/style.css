@@ -1207,23 +1207,29 @@ main.admin {
 #voice:not([hidden]) {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 8px;
   position: relative;
 }
-#game-sound[aria-pressed=true] .slash,
-#voice [hidden] {
+
+#voice [hidden],
+#mic[aria-pressed=true] .slash,
+#voice summary::-webkit-details-marker {
   display: none;
 }
-#voice button,
-#listeners > summary {
-  display: grid;
-  place-items: center;
-  width: 34px;
-  min-height: 34px;
-  padding: 0;
-  border-radius: 50%;
-  cursor: pointer;
+
+#voice > button,
+#audio-settings > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 40px;
+  padding: 0 13px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  font: bold 14px Arial, sans-serif;
+  white-space: nowrap;
 }
+
 #voice svg {
   width: 18px;
   height: 18px;
@@ -1233,32 +1239,43 @@ main.admin {
   stroke-linecap: round;
   stroke-linejoin: round;
 }
-#counting {
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-}
-#counting[aria-pressed=false] {
-  text-decoration: line-through;
-}
-#game-sound {
-  margin-right: 6px;
-}
-#listeners > summary::-webkit-details-marker {
-  display: none;
-}
-#listeners > summary {
+
+#join-audio,
+#audio-settings > summary {
   background: #e6ede5;
+  color: var(--green);
 }
-#listeners > summary:hover,
-#listeners[open] > summary {
+
+#voice summary {
+  cursor: pointer;
+  list-style: none;
+}
+
+#voice summary::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: translateY(-2px) rotate(45deg);
+}
+
+#voice details[open] > summary::after {
+  transform: translateY(2px) rotate(225deg);
+}
+
+#audio-settings > summary:hover,
+#audio-settings[open] > summary {
   background: #d1e2d4;
 }
-#voice button[aria-pressed=false],
+
+#mic[aria-pressed=false],
 #voice #leave-audio {
   background: #faeae5;
   border-color: transparent;
   color: var(--red);
 }
+
 #voice-panel {
   position: absolute;
   z-index: 5;
@@ -1269,24 +1286,107 @@ main.admin {
   max-height: calc(100dvh - 104px);
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 12px;
+  padding: 10px 18px;
   border: 1px solid var(--line);
-  border-radius: 9px;
+  border-radius: 14px;
   background: white;
-  box-shadow: 0 4px 16px #142f201a;
+  box-shadow: 0 8px 28px #142f2026;
   font-size: 14px;
   overflow-wrap: anywhere;
 }
+
+#voice-panel .row {
+  font-size: 18px;
+}
+
+#close-audio {
+  background: transparent;
+  color: var(--green);
+  border: 0;
+  padding: 0;
+  width: 40px;
+  font-size: 24px;
+  margin-right: -10px;
+}
+
+#voice-panel h3 {
+  font: bold 12px Arial, sans-serif;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  color: #53695c;
+  margin: 12px 0 4px;
+}
+
+#voice-panel:has(#voice-chat[hidden]) > h3 {
+  display: none;
+}
+
+#voice-panel [role=switch] {
+  position: relative;
+  justify-content: space-between;
+  width: 100%;
+  color: var(--ink);
+  font-weight: normal;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+#voice-panel [role=switch]::before {
+  content: "";
+  position: absolute;
+  right: 21px;
+  width: 18px;
+  height: 18px;
+  background: white;
+  border-radius: 50%;
+}
+
+#voice-panel [role=switch]::after {
+  content: "";
+  width: 42px;
+  height: 24px;
+  border-radius: 20px;
+  background: #737d79;
+}
+
+#voice-panel [aria-checked=true]::before {
+  right: 3px;
+}
+
+#voice-panel [aria-checked=true]::after {
+  background: var(--green);
+}
+
+#voice-chat,
 #voice-diagnostics {
   border-top: 1px solid var(--line);
   margin-top: 10px;
   font-variant-numeric: tabular-nums;
 }
-#voice-diagnostics summary {
-  cursor: pointer;
-  padding-top: 9px;
+
+#voice-chat summary {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 44px;
   font-weight: bold;
+  padding-right: 6px;
 }
+
+#voice-chat summary::after {
+  margin-left: auto;
+}
+
+#voice-status {
+  padding-bottom: 10px;
+}
+
+#leave-audio {
+  width: 100%;
+  margin-top: 6px;
+}
+
 #voice-readings section {
   background: var(--paper);
   padding: 9px 11px;
@@ -1346,11 +1446,19 @@ main.admin {
   nav:has(#voice:not([hidden])) .brand img {
     display: block;
   }
+  #voice > button,
+  #audio-settings > summary {
+    padding: 0 8px;
+    font-size: 13px;
+  }
   #voice:not([hidden]) {
-    gap: 2px;
+    gap: 4px;
   }
 }
 @media (max-width: 420px) {
+  #voice svg {
+    display: none;
+  }
   nav:has(#voice:not([hidden])) {
     width: calc(100% - 12px);
   }
@@ -1360,19 +1468,17 @@ main.admin {
   nav:has(#voice:not([hidden])) .brand img {
     width: 26px;
   }
-  #game-sound {
-    margin-right: 0;
-  }
+
   nav:has(#voice:not([hidden])) #nav {
     gap: 0;
   }
 }
 
 @media (max-width: 350px) {
-  #voice button,
-  #listeners > summary {
-    width: 30px;
-    min-height: 30px;
+  #voice > button,
+  #audio-settings > summary {
+    font-size: 12px;
+    padding: 0 5px;
   }
   nav:has(#voice:not([hidden])) #nav :is(button:not([data-do=register]), .admin-link) {
     width: 28px;

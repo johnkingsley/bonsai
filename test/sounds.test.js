@@ -110,15 +110,15 @@ test('each hop plays a positive count, with separate block, swap and capture sou
     assert.equal(playing.at(-1).at, 0)
     assert.ok(Math.abs(playing.at(-1).duration - 4.34) < 0.001)
     button.onclick()
-    assert.ok(playing.every(
-
-      // Check that muting stopped every scheduled source.
-      (p) => p.source.stopped
-    ))
+    for (const { source } of playing) {
+      assert.equal(!!source.stopped, source.buffer.rate === 16000)
+    }
     soundMove({ id: 0, to: 68 }, 0, [68, 69, 70, 71])
     soundMove({ to: -1 }, 0)
+    soundMove({ to: 10, swap: 0 }, 0)
     startFireworks()
-    assert.equal(playing.length, 8)
+    assert.equal(playing.length, 9)
+    assert.equal(playing.at(-1).source.buffer.rate, 24000)
     button.onclick()
     soundMove({ to: 12 }, 1)
     assert.equal(playing.at(-1).offset, 0.56)
@@ -162,9 +162,10 @@ test('each hop plays a positive count, with separate block, swap and capture sou
       (p) => p.source.buffer.rate
     ), [16000, 16000])
     button.onclick()
-    assert.equal(counting.disabled, true)
+    assert.ok(!counting.disabled)
+    soundMove({ to: 4, hit: 0 }, 1)
+    assert.equal(playing.length, 2)
     button.onclick()
-    assert.equal(counting.disabled, false)
     soundMove({ to: 5 }, 3)
     assert.equal(playing.length, 2)
     counting.onclick()
