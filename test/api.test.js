@@ -150,12 +150,28 @@ test('guest sessions stay in their room and malformed requests leave state intac
     const peer = await borrowed('voice', { code, guestKey, join: true, mic: false })
     const signal = { to: peer.id, round: '1', sdp: 'test description' }
     await host('voice', { code, id: call.id, mic: true, signal: { ...signal, sdp: [] } }, 400)
+    const candidate = 'candidate:1 1 udp 1 192.0.2.1 12345 typ host'
+    for (const bad of [
+      { candidates: 'bad' }, { candidates: [null] }, { candidates: [candidate + '\r\na=bad'] },
+      { candidates: Array(65).fill(candidate) }, { candidates: [candidate + 'x'.repeat(1024)] },
+      { relay: 1 }, { complete: [] }, { failed: 'true' }, { from: peer.id },
+    ]) {
+      await host('voice', { code, id: call.id, mic: true, signal: { ...signal, ...bad } }, 400)
+    }
+    const update = { ...signal, candidates: [candidate], relay: true, complete: true, failed: false }
+    const spoof = await borrowed('voice', { code, guestKey, id: call.id, signal: update })
+    assert.deepEqual(spoof, { ended: true })
     const before = await borrowed('voice', { code, guestKey, id: peer.id })
     assert.equal(before.peers[0].mic, false)
     assert.equal(before.peers[0].signal, undefined)
     await host('voice', { code, id: call.id, signal })
     const after = await borrowed('voice', { code, guestKey, id: peer.id })
     assert.equal(after.peers[0].signal.sdp, signal.sdp)
+    await host('voice', { code, id: call.id, signal: update })
+    const latest = await borrowed('voice', { code, guestKey, id: peer.id })
+    assert.deepEqual(latest.peers[0].signal, {
+      from: call.id, round: '1', sdp: signal.sdp, candidates: [candidate], relay: true, complete: true, failed: false,
+    })
     const poll = await host('voice', { code, id: call.id, join: false, mic: false })
     assert.equal(poll.id, call.id)
     assert.equal((await host('view', { code })).rev, rev)

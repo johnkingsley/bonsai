@@ -3,6 +3,7 @@
 // connection details while this tab manages the microphone and playback.
 // =================================================================================
 
+import { failureReason, hasRelay, receive } from './ice.js'
 import { monitorVoice } from './diagnostics.js'
 
 const bar = document.querySelector('#voice')
@@ -96,7 +97,7 @@ function start(room, api, toast) {
   const output = context.createGain()
   output.connect(context.destination)
   const peers = new Map()
-  const pending = []
+  const pending = new Map()
   let id, iceServers, turnExpires, track, timer, stopped = false
   let lastSuccess = Date.now()
 
@@ -147,7 +148,10 @@ function start(room, api, toast) {
     if (peer.player) peer.player.srcObject = null
     peer.source?.disconnect()
     peer.pc?.close()
-    if (peers.get(peer.id) === peer) peers.delete(peer.id)
+    if (peers.get(peer.id) === peer) {
+      peers.delete(peer.id)
+      pending.delete(peer.id)
+    }
   }
 
   // End polling, release local and remote media and notify the room of departure.
@@ -218,14 +222,58 @@ function start(room, api, toast) {
     }
   }
 
-  // The peer with the lower connection ID sends the offer, even between viewers.
-  // Negotiate two-way audio once so releasing the microphone or muting it
-  // does not require another offer.
+  // Replace the unsent snapshot for this peer. Each poll may skip earlier
+  // snapshots, so include the description and every candidate for this round.
+  function publish(peer) {
+    if (!peer.sdp || peers.get(peer.id) !== peer) return
+    pending.set(peer.id, {
+      to: peer.id, round: peer.round, sdp: peer.sdp, candidates: [...peer.local],
+      relay: peer.relay, failed: !!peer.failed, complete: peer.complete,
+    })
+    // Wake an idle poll without starting a second request during an active poll.
+    if (timer !== undefined) {
+      clearTimeout(timer)
+      timer = setTimeout(poll, 100)
+    }
+  }
+
+  // The peer with the lower connection ID sends the offer and chooses the
+  // retry policy. Both ends use the same policy for the entire round.
   async function connect(peer, offer) {
-    const pc = peer.pc = new RTCPeerConnection({ iceServers })
+    const pc = peer.pc = new RTCPeerConnection({
+      iceServers, iceTransportPolicy: peer.relay ? 'relay' : 'all',
+    })
     peer.started = Date.now()
     peer.round = offer?.round ?? crypto.getRandomValues(new Uint32Array(4)).join('-')
+    peer.local = new Set()
+    peer.remote = new Set()
+    peer.complete = false
     pc.onconnectionstatechange = render
+
+    // Send late routes as they arrive, including TURN allocations. Bonsai
+    // negotiates a single audio section, so all candidates use index zero.
+    pc.onicecandidate = ({ candidate }) => {
+      if (!candidate?.candidate) peer.complete = true
+      else {
+        const line = candidate.candidate
+        if (peer.local.has(line)) return
+        // Leave space for the request envelope within the server's 8 KiB limit.
+        if (peer.local.size >= 64 || line.length > 1024 ||
+            new TextEncoder().encode(JSON.stringify([peer.sdp, ...peer.local, line])).length > 7000) {
+          peer.issue = 'Too many network routes to send'
+          return
+        }
+        peer.local.add(line)
+      }
+      publish(peer)
+    }
+
+    // Record only the service and error code. Browser error text and URLs
+    // can contain network addresses or credentials.
+    pc.onicecandidateerror = event => {
+      const service = /^turns?:/i.test(event.url) ? 'TURN' : 'ICE'
+      peer.issue = service + ' server error ' + event.errorCode
+    }
 
     // Route an incoming audio track through the shared speaker control.
     pc.ontrack = ({ track }) => {
@@ -245,56 +293,54 @@ function start(room, api, toast) {
     audio.direction = 'sendrecv'
     peer.sender = audio.sender
     if (track) await peer.sender.replaceTrack(track)
-    await pc.setLocalDescription(offer ? await pc.createAnswer() : await pc.createOffer())
-    // Send a single description including ICE candidates. Bound the wait
-    // when a network blocks the configured STUN server.
-    if (pc.iceGatheringState !== 'complete') {
-      await new Promise(
-
-        // Wait up to 3.5 seconds for the browser to gather connection candidates.
-        (resolve) => {
-          const timeout = setTimeout(resolve, 3500)
-
-          // Finish waiting early once the browser has gathered all candidates.
-          pc.onicegatheringstatechange = () => {
-            if (pc.iceGatheringState === 'complete') {
-              clearTimeout(timeout)
-              resolve()
-            }
-          }
-        }
-      )
-    }
-    if (peers.get(peer.id) === peer) {
-      pending.push({ to: peer.id, round: peer.round, sdp: pc.localDescription.sdp })
-    }
+    const description = offer ? await pc.createAnswer() : await pc.createOffer()
+    peer.sdp = description.sdp
+    await pc.setLocalDescription(description)
+    publish(peer)
   }
 
-  // Compare a remote participant's latest signal with the current connection and
-  // start, answer or retry the negotiation as needed.
+  // Rebuild only the affected connection. Alternate relay-only and normal
+  // attempts so a broken TURN service cannot permanently block a direct route.
   async function sync(remote) {
     const { signal } = remote
-    let peer = peers.get(remote.id)
     const initiator = id < remote.id
-    if (peer?.pc && (initiator
-      ? peer.pc.connectionState === 'failed' ||
-        (peer.pc.connectionState !== 'connected' && Date.now() - peer.started > 20000)
-      : signal && signal.round !== peer.round)) {
-      close(peer)
-      peer = null
+    const hasTurn = hasRelay(iceServers)
+    let peer = peers.get(remote.id)
+    let relay = false, previous
+    if (peer?.pc) {
+      const nextOffer = !initiator && signal && signal.round !== peer.round
+      const reason = failureReason(peer, signal, initiator, Date.now())
+      if (nextOffer || (initiator && reason)) {
+        previous = [reason || 'Other participant restarted', peer.issue].filter(Boolean).join(' · ')
+        relay = initiator && hasTurn && !peer.relay
+        close(peer)
+        peer = null
+      } else if (reason && !peer.failed) {
+        // The answering side must ask the offerer to start a fresh round.
+        peer.failed = reason
+        publish(peer)
+      }
     }
     if (!peer) {
-      peer = { id: remote.id }
+      peer = { id: remote.id, previous }
       peers.set(peer.id, peer)
     }
     peer.name = remote.name
     peer.mic = remote.mic
+    peer.hasTurn = !!hasTurn
     try {
-      if (!peer.pc && (initiator || signal)) await connect(peer, initiator ? null : signal)
-      else if (initiator && signal?.round === peer.round && peer.pc.signalingState === 'have-local-offer')
+      if (!peer.pc && (initiator || signal)) {
+        peer.relay = initiator ? relay : !!signal.relay
+        await connect(peer, initiator ? null : signal)
+      } else if (initiator && signal?.round === peer.round && peer.pc.signalingState === 'have-local-offer') {
         await peer.pc.setRemoteDescription({ type: 'answer', sdp: signal.sdp })
+      }
+      if (peer.pc) await receive(peer, signal)
     } catch {
       close(peer)
+      if (!stopped) peers.set(remote.id, {
+        id: remote.id, name: remote.name, mic: remote.mic, issue: 'Audio negotiation failed',
+      })
     }
   }
 
@@ -302,7 +348,8 @@ function start(room, api, toast) {
   // list. Retry briefly before giving up on a lost connection.
   async function poll() {
     try {
-      const signal = pending[0]
+      timer = undefined
+      const signal = pending.values().next().value
       const result = await api('voice', { join: !id, id, turnExpires, mic: !!track, signal }, AbortSignal.timeout(8000))
       if (stopped) {
         if (!id && result.id) api('voice', { id: result.id, leave: true }).catch(
@@ -317,14 +364,14 @@ function start(room, api, toast) {
         return stop()
       }
       lastSuccess = Date.now()
-      if (signal) pending.shift()
+      if (signal && pending.get(signal.to) === signal) pending.delete(signal.to)
       id = result.id
       if (result.iceServers) {
         iceServers = result.iceServers
         turnExpires = result.turnExpires
         for (const peer of peers.values()) {
           try {
-            peer.pc?.setConfiguration({ iceServers })
+            peer.pc?.setConfiguration({ iceServers, iceTransportPolicy: peer.relay ? 'relay' : 'all' })
           } catch {
             close(peer)
           }
@@ -347,7 +394,7 @@ function start(room, api, toast) {
       }
       status.textContent = 'Reconnecting audio…'
     }
-    if (!stopped) timer = setTimeout(poll, pending.length ? 150 : 1200)
+    if (!stopped) timer = setTimeout(poll, pending.size ? 100 : 1200)
   }
   mic.disabled = false
   render()

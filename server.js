@@ -184,6 +184,7 @@ for (const [name, type] of Object.entries({
   'counts.wav': 'audio/wav',
   'moves.wav': 'audio/wav',
   'diagnostics.js': 'text/javascript',
+  'ice.js': 'text/javascript',
   'voice.js': 'text/javascript',
   'app.js': 'text/javascript',
   'uqr.js': 'text/javascript',
@@ -755,9 +756,9 @@ function voice(r, uid, name, b) {
   self.name = name
   self.mic = b.mic === true
   if (b.signal) {
-    const { to, sdp, round } = b.signal
+    const { to, ...description } = b.signal
     for (const peer of call.values()) {
-      if (peer.id === to && peer !== self) peer.signals.set(uid, { from: self.id, sdp, round })
+      if (peer.id === to && peer !== self) peer.signals.set(uid, { from: self.id, ...description })
     }
   }
   const peers = []
@@ -841,8 +842,18 @@ function validateAction(b) {
     else check(typeof b.id === 'string' && /^[a-f0-9]{64}$/.test(b.id), invalid)
     if (b.signal !== undefined) {
       check(!b.join && !b.leave && b.signal && typeof b.signal === 'object', invalid)
-      const { to, sdp, round } = b.signal
-      check(Object.keys(b.signal).length === 3 && typeof to === 'string' && /^[a-f0-9]{64}$/.test(to) &&
+      const { to, sdp, round, candidates } = b.signal
+      for (const key of Object.keys(b.signal)) {
+        if (['to', 'sdp', 'round', 'candidates'].includes(key)) continue
+        check(['relay', 'failed', 'complete'].includes(key) && typeof b.signal[key] === 'boolean', invalid)
+      }
+      if (candidates !== undefined) {
+        check(Array.isArray(candidates) && candidates.length <= 64, invalid)
+        for (const line of candidates) {
+          check(typeof line === 'string' && line.length <= 1024 && /^candidate:[ -~]+$/.test(line), invalid)
+        }
+      }
+      check(typeof to === 'string' && /^[a-f0-9]{64}$/.test(to) &&
         typeof sdp === 'string' && sdp.length > 0 &&
         typeof round === 'string' && round.length > 0 && round.length <= 64, 'Invalid audio description.')
     }

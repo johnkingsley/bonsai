@@ -47,6 +47,28 @@ export function describeStats(report) {
 }
 
 // =================================================================================
+// Explain the current attempt and the last failure without exposing addresses.
+//
+// @param peer - One participant's live audio connection and signaling progress.
+// =================================================================================
+export function describeConnection(peer) {
+  const pc = peer.pc
+  if (!pc) return peer.issue || 'Waiting for an offer'
+  const policy = peer.relay ? 'TURN only' : peer.hasTurn ? 'Automatic · TURN available' : 'No TURN configured'
+  const lines = [policy + ' · ICE ' + pc.iceConnectionState]
+  lines.push('Local routes ' + peer.local.size + ' · Received ' + peer.remote.size)
+  if (pc.connectionState !== 'connected') {
+    if (peer.failed) lines.push(peer.failed + ' · Waiting for retry')
+    else if (peer.complete && !peer.local.size) lines.push(peer.relay ? 'No TURN route found' : 'No local routes found')
+    else if (!pc.remoteDescription) lines.push('Waiting for an answer')
+    else if (peer.remoteComplete && !peer.remote.size) lines.push('No routes received from participant')
+    if (peer.issue) lines.push(peer.issue)
+  }
+  if (peer.previous) lines.push('Last attempt · ' + peer.previous)
+  return lines.join('\n')
+}
+
+// =================================================================================
 // Append a diagnostics row and return its controls and next sampling time.
 //
 // @param parent - Parent element that receives the new diagnostics section.
@@ -168,7 +190,8 @@ export function monitorVoice(listeners, context, output, peers, nameOf, micropho
       }
       const sending = track && peer.sender?.track === track
       show(row.info, (pc?.connectionState ?? 'waiting') + ' · Your mic ' +
-        (sending ? 'attached' : 'detached') + '\n' + (row.stats ?? 'Waiting for statistics…'))
+        (sending ? 'attached' : 'detached') + '\n' + describeConnection(peer) + '\n' +
+        (row.stats ?? 'Waiting for statistics…'))
     }
   }
 
