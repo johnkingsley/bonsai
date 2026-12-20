@@ -1236,6 +1236,8 @@ function table(replay) {
     me = r.me,
     won = g.winner != null
   const playing = !replay && !won && !g.exchange && me === g.turn
+  // A blocked hand has only empty paths, even when just one card remains.
+  const discarding = playing && Object.values(g.options)[0]?.[0]?.length === 0
   const passing = !replay && me >= 0 && !won && g.exchange && !g.passed[me]
   const prompt = playing ? 'Your turn' : passing ? 'Pass cards' : ''
   document.title = prompt ? prompt + ' · Bonsai' : 'Bonsai · Online card game'
@@ -1308,6 +1310,7 @@ function table(replay) {
         <h2 class="${prompt ? 'turn-highlight' : ''}">${replay
           ? esc(r.players[replay.play.i]) + ' · ' + cardName(replay.play.card)
           : title}</h2>
+        ${discarding ? '<p>No moves available. Choose a card to discard.</p>' : ''}
         <div class="hand">
           ${g.hand
             .map(
@@ -1315,10 +1318,10 @@ function table(replay) {
               // Render a hand card with the selection and availability for this phase.
               (c) => /* HTML */ `
                 <button
-                  class="card ${suitClass(c)} ${selected.includes(c) ? 'selected' : ''}"
+                  class="card ${discarding && g.options[c] ? 'confirm-play' : ''} ${suitClass(c)} ${selected.includes(c) ? 'selected' : ''}"
                   data-do="card-${c}"
                   ${passing || (playing && g.options[c]) ? '' : 'disabled'}
-                >${cardName(c)}</button>
+                >${cardName(c)}${discarding && g.options[c] ? '<span>Discard</span>' : ''}</button>
               `
             )
             .join('')}
@@ -1326,22 +1329,19 @@ function table(replay) {
         ${passing
           ? `<button class="confirm-play" data-do="pass" ${selected.length === g.exchange ? '' : 'disabled'}>Pass cards</button>`
           : ''}
-        ${!replay && g.canDiscardAll
+        ${discarding && g.canDiscardAll
           ? /* HTML */ `
-              <p>No moves available. If you discard all, you’ll sit out until the next deal.</p>
               <div class="actions discard-options">
-                ${button('discardAll', 'Discard all (' + g.hand.length + ')', '', 'outline confirm-play')}
-                <span>or choose a card to discard.</span>
+                ${button('discardAll', 'Discard all ' + g.hand.length + ' cards', '', 'outline')}
+                <span>You’ll sit out until the next deal.</span>
               </div>
             `
           : ''}
         ${me >= 0 && !won && !g.hand.length
           ? '<p>You’re out of cards. You’ll rejoin on the next deal.</p>'
           : ''}
-        ${playing && !g.canDiscardAll && !selected.length
-          ? '<p>Select a highlighted card to ' +
-            (Object.values(g.options)[0][0].length ? 'move.' : 'discard. No moves available.') +
-            '</p>'
+        ${playing && !discarding && !selected.length
+          ? '<p>Select a highlighted card to move.</p>'
           : ''}
         ${at ? '<p>Preview · ' + prefix.join(', ') + '</p>' : ''}
         ${next.length
@@ -1356,7 +1356,7 @@ function table(replay) {
             '</div>'
           : ''}
         ${ready
-          ? button('commit', (at ? 'Play ' : 'Discard ') + cardName(selected[0]), '', 'confirm-play')
+          ? button('commit', 'Play ' + cardName(selected[0]), '', 'confirm-play')
           : ''}
         ${at ? button('undo', 'Undo', '', 'plain') : ''}
         ${!guestKey && !replay && won ? '<a class="btn" href="/">Back to games</a>' : ''}
@@ -1478,6 +1478,8 @@ let playback = null
 // =================================================================================
 function update(r) {
   if (!r.same) {
+    // A confirmation applies only to the hand that opened it.
+    if (modal.open && $('[data-do=confirmDiscardAll]')) modal.close()
     if (!r.game) document.title = 'Bonsai · Online card game'
     chat.hidden = !r.joined
     if (chat.hidden) messages.replaceChildren()
@@ -1759,12 +1761,30 @@ document.addEventListener('click',
             update(await api('play', { cards: selected, round: room.game.round }))
             break
           case 'discardAll':
+            show(
+              'Discard all ' + room.game.hand.length + ' cards?',
+              /* HTML */ `
+                <p>You’ll sit out until the next deal. You can discard just one card instead.</p>
+                <div class="actions">
+                  <button type="button" data-do="close" autofocus>Go back</button>
+                  ${button('confirmDiscardAll', 'Discard all', '', 'danger')}
+                </div>
+              `
+            )
+            break
+          case 'confirmDiscardAll':
+            if (!modal.open || !room.game.canDiscardAll) break
             update(await api('play', { discardAll: true }))
             break
           case 'commit':
             update(await api('play', { card: selected[0], path: paths()[0].index }))
             break
           case 'card':
+            // The only legal path for a discard is the empty path at index zero.
+            if (room.game.options[v]?.[0]?.length === 0) {
+              update(await api('play', { card: +v, path: 0 }))
+              break
+            }
             if (selected.includes(+v)) selected = selected.filter(
 
               // Deselect the clicked card while keeping the other exchange choices.

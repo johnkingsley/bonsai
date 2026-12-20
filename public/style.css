@@ -673,8 +673,20 @@ h3 {
   flex: 1 0 100px;
 }
 
-.discard-options + button {
-  margin-top: 10px;
+.card.confirm-play {
+  flex-direction: column;
+  gap: 4px;
+  min-width: 56px;
+}
+
+.card.confirm-play span {
+  color: var(--green);
+  font: bold 12px Arial, sans-serif;
+}
+
+.danger {
+  background: var(--red);
+  border-color: var(--red);
 }
 
 .choices button {
